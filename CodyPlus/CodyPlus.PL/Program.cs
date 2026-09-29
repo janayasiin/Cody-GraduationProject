@@ -11,10 +11,11 @@ namespace CodyPlus.PL
             // Add services to the container.
             builder.Services.AddDatabaseServices(builder.Configuration);
             builder.Services.AddIdentityServices();
+            builder.Services.AddApplicationServices();
+            builder.Services.AddJwtAuthentication(builder.Configuration);
 
             builder.Services.AddControllers();
-            // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-            builder.Services.AddOpenApi();
+            builder.Services.AddSwaggerDocumentation();
 
             var app = builder.Build();
             await app.SeedIdentityAsync();
@@ -29,10 +30,12 @@ namespace CodyPlus.PL
 
             app.UseHttpsRedirection();
 
+            app.UseAuthentication();
             app.UseAuthorization();
 
 
             app.MapControllers();
+            app.MapAuthenticationVerificationEndpoints();
 
             await app.RunAsync();
         }
