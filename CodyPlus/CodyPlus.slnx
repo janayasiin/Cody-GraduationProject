@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CodyPlus.BLL/CodyPlus.BLL.csproj" />
+  <Project Path="CodyPlus.DAL/CodyPlus.DAL.csproj" />
+  <Project Path="CodyPlus.PL/CodyPlus.PL.csproj" />
+</Solution>
