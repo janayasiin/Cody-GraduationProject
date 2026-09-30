@@ -9,6 +9,7 @@ namespace CodyPlus.PL
             var builder = WebApplication.CreateBuilder(args);
 
             // Add services to the container.
+            builder.Services.AddPersistentDataProtection(builder.Environment);
             builder.Services.AddDatabaseServices(builder.Configuration);
             builder.Services.AddIdentityServices();
             builder.Services.AddApplicationServices(builder.Configuration);
