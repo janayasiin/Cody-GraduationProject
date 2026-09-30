@@ -52,6 +52,9 @@ Session responses set Cache-Control: no-store.
 
 Login finds the user by email and verifies the password through UserManager.
 Unknown users and incorrect passwords both get `Invalid email or password.`
+After correct password verification, unconfirmed users get a 401 asking them to
+verify their email. Register now returns id, fullName, email, and a safe message
+explaining email verification. See EMAIL_CONFIRMATION.md.
 Locked-out users are denied. Roles are read from Identity; no role comes from
 the login/registration request. Existing lockout behavior is not redesigned.
 
@@ -103,9 +106,9 @@ Production must keep HTTPS and Secure cookies, supply Jwt__Key via deployment
 secrets/environment variables, and configure the appropriate issuer/audience.
 Behind a reverse proxy, configure trusted forwarded headers/HTTPS termination
 for that deployment. User Secrets are development storage, not a production
-secret vault. Keep Swagger and temporary checks disabled outside Development.
+secret vault. Keep Swagger disabled outside Development.
 
-## Swagger and temporary verification routes
+## Swagger
 
 The existing Microsoft OpenAPI generator remains. SwaggerExtensions adds an HTTP
 Bearer security scheme and requirements only on authorized operations. Enter
@@ -113,13 +116,9 @@ only the JWT into Authorize; Swagger adds `Authorization: Bearer ...`.
 Swagger authorization persistence is not enabled. Register/login/refresh/logout
 remain anonymous; refresh/logout authenticate via their cookie as appropriate.
 
-Only Development maps these temporary, non-domain routes:
-
-- GET /api/auth-check/authenticated: [Authorize]
-- GET /api/auth-check/admin: [Authorize(Roles = "Admin")]
-
-Remove AuthenticationVerificationExtensions and its Program call once real
-protected endpoints provide equivalent verification coverage.
+Temporary authentication-check endpoints have been removed after verification.
+The session script checks JWT claims/signatures locally; it no longer tests
+authorization middleware through disposable endpoints.
 
 ## Database
 
@@ -146,18 +145,19 @@ Start the Development API with seeding disabled, then use Python 3:
 ```powershell
 dotnet run --project CodyPlus.PL --launch-profile https -- --IdentitySeed:Enabled=false
 # In a second terminal:
-python tools/verify_authentication.py
+python tools/verify_authentication.py --email "an-unregistered-address-you-control@example.com"
 ```
 
 The script requires sqlcmd, the existing LocalDB CodyPlusDb, and the configured
 Admin credentials/JWT key in User Secrets. It deliberately bypasses certificate
 validation only for the fixed localhost URL in this test script. It never
-prints secret/token values. It creates a uniquely named test student, modifies
+prints secret/token values. It sends a real confirmation email to the supplied
+address and pauses until you click Verify Email and press Enter. It creates a test student, modifies
 only one of that student's refresh expiry timestamps to test expiry, and leaves
 the test student/expired or revoked token rows for inspection. All sessions it
 creates are logged out. It checks an opaque Admin fingerprint before/after.
 
-Verified: Register 201; duplicate/mismatch/invalid email/weak password 400;
+Historical end-to-end verification (including the now-removed authorization checks): Register 201; duplicate/mismatch/invalid email/weak password 400;
 user and Admin login 200; wrong password/unknown email 401; invalid login 400;
 missing JWT 401; valid User 200; User on Admin route 403; Admin on Admin route
 200; bad signature/issuer/audience/expired JWT 401; valid refresh 200; replay,
@@ -168,5 +168,4 @@ changes. Swagger Authorize was also exercised in the browser: it sent the
 Bearer header and the protected route returned 200; browser logout returned 204.
 
 Packages added: Microsoft.AspNetCore.Authentication.JwtBearer 10.0.6 (PL) and
-System.IdentityModel.Tokens.Jwt 8.23.0 (BLL). Existing Microsoft.OpenApi 2.0.0
-NU1903 warning remains; unrelated packages were not upgraded.
+System.IdentityModel.Tokens.Jwt 8.23.0 (BLL). Microsoft.AspNetCore.OpenApi was subsequently updated to 10.0.11, resolving Microsoft.OpenApi 2.7.5. The NU1903 warning is resolved.

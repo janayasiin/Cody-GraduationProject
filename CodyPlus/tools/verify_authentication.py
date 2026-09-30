@@ -1,11 +1,13 @@
 """Development integration checks. Requires the HTTPS API and sqlcmd on PATH.
 
-Creates one uniquely named test student. Expires only a token belonging to that
+Creates one test student at an email address supplied by the operator, then waits
+for the operator to click the confirmation email. Expires only a token belonging to that
 student to test expiry; never changes Admin credentials or Identity roles.
 Reads Admin credentials/JWT key from User Secrets in memory, never prints them.
 Uses only Python's standard library. Tokens are never written to disk.
 """
 import base64
+import argparse
 import concurrent.futures
 import hashlib
 import hmac
@@ -15,10 +17,8 @@ from pathlib import Path
 import secrets
 import ssl
 import subprocess
-import time
 import urllib.error
 import urllib.request
-import uuid
 import xml.etree.ElementTree as ET
 from http.cookies import SimpleCookie
 
@@ -84,11 +84,10 @@ def fingerprint():
                "WHERE r.Name='Admin' ORDER BY u.Id FOR JSON PATH)), 2);")
 
 
-def encode(value):
-    return base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode()).rstrip(b"=").decode()
-
-
 def main():
+    parser = argparse.ArgumentParser(description="Session checks with real email confirmation. Use a new email address you control.")
+    parser.add_argument("--email", required=True, help="An unregistered email address you control; a confirmation email will be sent.")
+    args = parser.parse_args()
     project = ET.parse(ROOT / "CodyPlus.PL/CodyPlus.PL.csproj")
     secret_id = project.findtext(".//UserSecretsId")
     configuration = json.loads((Path(os.environ["APPDATA"]) / "Microsoft/UserSecrets" / secret_id / "secrets.json").read_text(encoding="utf-8-sig"))
@@ -96,17 +95,21 @@ def main():
     admin_password = configuration["IdentitySeed:Admin:Password"]
     key = base64.b64decode(configuration["Jwt:Key"])
     before = fingerprint()
-    email = f"session-test-{uuid.uuid4().hex[:12]}@example.com"
+    email = args.email
+    email_sql = email.replace("'", "''")
     password = secrets.token_urlsafe(24) + "aA1!"
     request = {"fullName": "Session Test Student", "email": email, "password": password,
                "confirmPassword": password, "role": "Admin"}
     student = expect("Register regression", call("/api/auth/register", request), 201)[1]
-    assert set(student) == {"id", "fullName", "email"}
+    assert set(student) == {"id", "fullName", "email", "message"}
     expect("Duplicate registration", call("/api/auth/register", request), 400)
     mismatch = dict(request, email="mismatch-" + email, confirmPassword="Different1!")
     expect("Register password mismatch", call("/api/auth/register", mismatch), 400)
     expect("Register invalid email", call("/api/auth/register", dict(request, email="invalid")), 400)
     expect("Register weak password", call("/api/auth/register", dict(request, email="weak-" + email, password="weak", confirmPassword="weak")), 400)
+
+    expect("Unconfirmed login", call("/api/auth/login", {"email": email, "password": password}), 401)
+    input("Open the CodyPlus verification email and click Verify Email, then press Enter to continue. ")
 
     login = expect("User login", call("/api/auth/login", {"email": email, "password": password}), 200)
     safe_session(login[1])
@@ -127,24 +130,10 @@ def main():
     unknown = expect("Unknown email", call("/api/auth/login", {"email": "unknown-" + email, "password": password}), 401)
     assert wrong[1]["title"] == unknown[1]["title"] == "Invalid email or password."
     expect("Invalid login model", call("/api/auth/login", {"email": "invalid"}), 400)
-    expect("No access token", call("/api/auth-check/authenticated", method="GET"), 401)
-    expect("User authenticated", call("/api/auth-check/authenticated", token=token, method="GET"), 200)
-    expect("User denied Admin", call("/api/auth-check/admin", token=token, method="GET"), 403)
-
-    # Exercise issuer/audience/lifetime validation with otherwise correctly signed test JWTs.
-    for label, changes in [("Wrong issuer", {"iss": "wrong"}), ("Wrong audience", {"aud": "wrong"}),
-                           ("Expired access token", {"exp": int(time.time()) - 120, "nbf": int(time.time()) - 600})]:
-        test_payload = encode(dict(claims, **changes))
-        unsigned = header + "." + test_payload
-        signed = unsigned + "." + base64.urlsafe_b64encode(hmac.new(key, unsigned.encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
-        expect(label, call("/api/auth-check/authenticated", token=signed, method="GET"), 401)
-    tampered = header + "." + encode(dict(claims, role="Admin")) + "." + signature
-    expect("Invalid signature", call("/api/auth-check/admin", token=tampered, method="GET"), 401)
 
     admin = expect("Seeded Admin login", call("/api/auth/login", {"email": admin_email, "password": admin_password}), 200)
     safe_session(admin[1])
     assert "Admin" in admin[1]["user"]["roles"]
-    expect("Admin authorized", call("/api/auth-check/admin", token=admin[1]["accessToken"], method="GET"), 200)
     expect("Admin test session logout", call("/api/auth/logout", cookie=refresh_cookie(admin[2])), 204)
 
     expect("Missing refresh cookie", call("/api/auth/refresh"), 401)
@@ -180,7 +169,7 @@ def main():
     raw_hash = hashlib.sha256(raw.encode()).hexdigest().upper()
     assert sql(f"SELECT COUNT(*) FROM dbo.RefreshTokens WHERE TokenHash='{raw_hash}' AND UserId='{student['id']}' AND RevokedAt IS NOT NULL AND ReplacedByTokenHash IS NOT NULL;") == "1"
     assert sql("SELECT COUNT(*) FROM dbo.RefreshTokens WHERE LEN(TokenHash)<>64 OR TokenHash COLLATE Latin1_General_BIN2 LIKE '%[^0-9A-F]%';") == "0"
-    assert sql(f"SELECT COUNT(*) FROM dbo.Users WHERE Email='{email}' AND UserName=Email AND FullName='Session Test Student';") == "1"
+    assert sql(f"SELECT COUNT(*) FROM dbo.Users WHERE Email='{email_sql}' AND UserName=Email AND FullName='Session Test Student' AND EmailConfirmed=1;") == "1"
     assert sql(f"SELECT r.Name FROM dbo.UserRoles ur JOIN dbo.Roles r ON r.Id=ur.RoleId WHERE ur.UserId='{student['id']}';") == "User"
     assert sql(f"SELECT COUNT(*) FROM dbo.RefreshTokens WHERE UserId='{student['id']}' AND RevokedAt IS NULL AND ExpiresAt>SYSDATETIMEOFFSET();") == "0"
     assert fingerprint() == before
@@ -189,12 +178,11 @@ def main():
     document = expect("OpenAPI", call("/openapi/v1.json", method="GET"), 200)[1]
     scheme = document["components"]["securitySchemes"]["Bearer"]
     assert scheme["type"] == "http" and scheme["scheme"] == "bearer"
-    for name in ["authenticated", "admin"]:
-        assert document["paths"]["/api/auth-check/" + name]["get"]["security"] == [{"Bearer": []}]
-    for name in ["register", "login", "refresh", "logout"]:
+    for name in ["register", "login", "refresh", "logout", "forgot-password",
+                 "resend-password-reset-code", "verify-password-reset-code", "reset-password"]:
         assert not document["paths"]["/api/auth/" + name]["post"].get("security")
     expect("Swagger UI", call("/swagger/index.html", method="GET"), 200)
-    print("PASS OpenAPI Bearer scheme and protected/public endpoint requirements")
+    print("PASS OpenAPI Bearer scheme and public authentication endpoints")
     print("Test student retained: " + email)
     print("ALL SESSION CHECKS PASSED")
 

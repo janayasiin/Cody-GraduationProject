@@ -2,6 +2,8 @@ using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.DAL.DTOs.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using CodyPlus.PL.Pages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CodyPlus.PL.Controllers;
 
@@ -57,9 +59,10 @@ public class AuthController : ControllerBase
         Response.Headers.CacheControl = "no-store";
         try
         {
-            var session = await _authenticationService.LoginAsync(request);
+            var result = await _authenticationService.LoginAsync(request);
+            var session = result.Session;
             if (session is null)
-                return Problem(statusCode: 401, title: "Invalid email or password.");
+                return Problem(statusCode: 401, title: result.Error ?? "Invalid email or password.");
 
             SetRefreshCookie(session);
             return Ok(session.Response);
@@ -69,6 +72,33 @@ public class AuthController : ControllerBase
             _logger.LogError(exception, "Login failed.");
             return Problem(statusCode: 500, title: "Login could not be completed. Please try again later.");
         }
+    }
+
+    [HttpGet("confirm-email")]
+    [Produces("text/html")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> ConfirmEmail([FromQuery] string? userId, [FromQuery] string? token)
+    {
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'";
+        var succeeded = false;
+        try
+        {
+            succeeded = await _authenticationService.ConfirmEmailAsync(userId, token);
+        }
+        catch (Exception)
+        {
+            _logger.LogError("Email confirmation could not be completed.");
+        }
+
+        return new ContentResult
+        {
+            Content = EmailConfirmationPage.Render(succeeded),
+            ContentType = "text/html; charset=utf-8",
+            StatusCode = succeeded ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest
+        };
     }
 
     [HttpPost("refresh")]
@@ -114,6 +144,75 @@ public class AuthController : ControllerBase
         {
             _logger.LogError(exception, "Logout failed.");
             return Problem(statusCode: 500, title: "Logout could not be completed. Please try again later.");
+        }
+    }
+
+    [HttpPost("forgot-password")]
+    [HttpPost("resend-password-reset-code")]
+    [EnableRateLimiting("password-reset")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> SendPasswordResetCode(ForgotPasswordRequest request)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            await _authenticationService.SendPasswordResetCodeAsync(request.Email);
+        }
+        catch (Exception)
+        {
+            // Identical public result for unknown/ineligible users, cooldowns, and delivery failures.
+            _logger.LogWarning("Password reset code request could not be completed.");
+        }
+        return Ok(new { message = "If your account is eligible, a password reset code will be sent. Please check your email." });
+    }
+
+    [HttpPost("verify-password-reset-code")]
+    [EnableRateLimiting("password-reset")]
+    [ProducesResponseType<VerifyPasswordResetCodeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> VerifyPasswordResetCode(VerifyPasswordResetCodeRequest request)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var result = await _authenticationService.VerifyPasswordResetCodeAsync(request);
+            return result is null
+                ? Problem(statusCode: 400, title: "Invalid or expired verification code.")
+                : Ok(result);
+        }
+        catch (Exception)
+        {
+            _logger.LogWarning("Password reset code verification could not be completed.");
+            return Problem(statusCode: 500, title: "Verification could not be completed. Please try again later.");
+        }
+    }
+
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("password-reset")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var result = await _authenticationService.ResetPasswordAsync(request);
+            if (!result.Succeeded)
+            {
+                foreach (var error in result.Errors)
+                    ModelState.AddModelError("PasswordReset", error);
+                return ValidationProblem(ModelState);
+            }
+            return Ok(new { message = "Your password has been reset. You can now sign in." });
+        }
+        catch (Exception)
+        {
+            _logger.LogWarning("Password reset could not be completed.");
+            return Problem(statusCode: 500, title: "Password reset could not be completed. Please try again later.");
         }
     }
 

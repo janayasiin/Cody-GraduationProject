@@ -5,7 +5,11 @@ namespace CodyPlus.BLL.Services.Authentication;
 public interface IAuthenticationService
 {
     Task<RegisterResult> RegisterAsync(RegisterRequest request);
-    Task<AuthenticationSession?> LoginAsync(LoginRequest request);
+    Task<LoginResult> LoginAsync(LoginRequest request);
+    Task<bool> ConfirmEmailAsync(string? userId, string? token);
     Task<AuthenticationSession?> RefreshAsync(string rawRefreshToken);
     Task LogoutAsync(string? rawRefreshToken);
+    Task SendPasswordResetCodeAsync(string email);
+    Task<VerifyPasswordResetCodeResponse?> VerifyPasswordResetCodeAsync(VerifyPasswordResetCodeRequest request);
+    Task<PasswordResetResult> ResetPasswordAsync(ResetPasswordRequest request);
 }

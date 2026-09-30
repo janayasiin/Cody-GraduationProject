@@ -11,7 +11,8 @@ namespace CodyPlus.PL
             // Add services to the container.
             builder.Services.AddDatabaseServices(builder.Configuration);
             builder.Services.AddIdentityServices();
-            builder.Services.AddApplicationServices();
+            builder.Services.AddApplicationServices(builder.Configuration);
+            builder.Services.AddPasswordResetRateLimiting();
             builder.Services.AddJwtAuthentication(builder.Configuration);
 
             builder.Services.AddControllers();
@@ -30,12 +31,14 @@ namespace CodyPlus.PL
 
             app.UseHttpsRedirection();
 
+            app.UseRouting();
+            app.UseRateLimiter();
+
             app.UseAuthentication();
             app.UseAuthorization();
 
 
             app.MapControllers();
-            app.MapAuthenticationVerificationEndpoints();
 
             await app.RunAsync();
         }

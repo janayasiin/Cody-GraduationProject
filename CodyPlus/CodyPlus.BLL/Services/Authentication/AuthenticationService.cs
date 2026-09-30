@@ -4,23 +4,36 @@ using CodyPlus.DAL.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
+using CodyPlus.BLL.Services.Email;
+using CodyPlus.BLL.Services.Email.Templates;
+using System.Text;
 
 namespace CodyPlus.BLL.Services.Authentication;
 
-public class AuthenticationService : IAuthenticationService
+public partial class AuthenticationService : IAuthenticationService
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ApplicationDbContext _dbContext;
     private readonly ITokenService _tokenService;
     private readonly JwtOptions _jwtOptions;
+    private readonly IEmailSender _emailSender;
+    private readonly EmailConfirmationOptions _emailConfirmationOptions;
+    private readonly ILogger<AuthenticationService> _logger;
 
     public AuthenticationService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext,
-        ITokenService tokenService, IOptions<JwtOptions> jwtOptions)
+        ITokenService tokenService, IOptions<JwtOptions> jwtOptions,
+        IEmailSender emailSender, IOptions<EmailConfirmationOptions> emailConfirmationOptions,
+        ILogger<AuthenticationService> logger)
     {
         _userManager = userManager;
         _dbContext = dbContext;
         _tokenService = tokenService;
         _jwtOptions = jwtOptions.Value;
+        _emailSender = emailSender;
+        _emailConfirmationOptions = emailConfirmationOptions.Value;
+        _logger = logger;
     }
 
     public async Task<RegisterResult> RegisterAsync(RegisterRequest request)
@@ -32,8 +45,6 @@ public class AuthenticationService : IAuthenticationService
 
         // Identity's EF stores share this scoped context. Both writes commit together.
         // Disposing an uncommitted transaction rolls back creation if role assignment fails.
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
-
         var user = new ApplicationUser
         {
             FullName = request.FullName,
@@ -41,42 +52,99 @@ public class AuthenticationService : IAuthenticationService
             UserName = request.Email
         };
 
-        var createResult = await _userManager.CreateAsync(user, request.Password);
-        if (!createResult.Succeeded)
+        await using (var transaction = await _dbContext.Database.BeginTransactionAsync())
         {
-            return new(null, createResult.Errors.Select(ToClientError).Distinct().ToArray());
+            var createResult = await _userManager.CreateAsync(user, request.Password);
+            if (!createResult.Succeeded)
+            {
+                return new(null, createResult.Errors.Select(ToClientError).Distinct().ToArray());
+            }
+
+            // Public registration always assigns User, regardless of extra client JSON fields.
+            var roleResult = await _userManager.AddToRoleAsync(user, "User");
+            if (!roleResult.Succeeded)
+            {
+                throw new InvalidOperationException("Registration role assignment failed.");
+            }
+
+            await transaction.CommitAsync();
         }
 
-        // Public registration always assigns User, regardless of extra client JSON fields.
-        var roleResult = await _userManager.AddToRoleAsync(user, "User");
-        if (!roleResult.Succeeded)
-        {
-            throw new InvalidOperationException("Registration role assignment failed.");
-        }
-
-        await transaction.CommitAsync();
+        // SMTP is external: the committed account remains saved if delivery fails.
+        var emailSent = await SendConfirmationEmailAsync(user);
 
         return new(new RegisterResponse
         {
             Id = user.Id,
             FullName = user.FullName,
-            Email = user.Email!
+            Email = user.Email!,
+            Message = emailSent
+                ? "Registration successful. Please check your email and verify it before signing in."
+                : "Registration successful. Email verification is required, but the email could not be sent."
         }, []);
     }
 
-    public async Task<AuthenticationSession?> LoginAsync(LoginRequest request)
+    public async Task<LoginResult> LoginAsync(LoginRequest request)
     {
         var user = await _userManager.FindByEmailAsync(request.Email);
         if (user is null || await _userManager.IsLockedOutAsync(user)
             || !await _userManager.CheckPasswordAsync(user, request.Password))
         {
-            return null;
+            return new() { Error = "Invalid email or password." };
         }
+
+        // Check only after password verification; incorrect credentials keep the same generic error.
+        if (!await _userManager.IsEmailConfirmedAsync(user))
+            return new() { Error = "Please verify your email before signing in." };
 
         var session = await CreateSessionAsync(user);
         _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
         await _dbContext.SaveChangesAsync();
-        return session;
+        return new() { Session = session };
+    }
+
+    public async Task<bool> ConfirmEmailAsync(string? userId, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || userId.Length > 450
+            || string.IsNullOrWhiteSpace(token) || token.Length > 4096)
+            return false;
+
+        string decodedToken;
+        try
+        {
+            decodedToken = new UTF8Encoding(false, true).GetString(Base64UrlEncoder.DecodeBytes(token));
+        }
+        catch (Exception exception) when (exception is FormatException or ArgumentException)
+        {
+            return false;
+        }
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null || user.EmailConfirmed)
+            return false;
+
+        var result = await _userManager.ConfirmEmailAsync(user, decodedToken);
+        return result.Succeeded;
+    }
+
+    private async Task<bool> SendConfirmationEmailAsync(ApplicationUser user)
+    {
+        try
+        {
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+            var encodedToken = Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(token));
+            var url = _emailConfirmationOptions.PublicBaseUrl.TrimEnd('/') + "/api/auth/confirm-email"
+                + $"?userId={Uri.EscapeDataString(user.Id)}&token={Uri.EscapeDataString(encodedToken)}";
+            await _emailSender.SendEmailAsync(user.Email!, "Verify your CodyPlus email",
+                EmailConfirmationTemplate.Render(user.FullName, url));
+            return true;
+        }
+        catch (Exception)
+        {
+            // Do not log the token, URL, message body, recipient, or SMTP exception details.
+            _logger.LogWarning("Confirmation email could not be sent.");
+            return false;
+        }
     }
 
     public async Task<AuthenticationSession?> RefreshAsync(string rawRefreshToken)
@@ -92,7 +160,7 @@ public class AuthenticationService : IAuthenticationService
             return null;
 
         var user = await _userManager.FindByIdAsync(stored.UserId);
-        if (user is null || await _userManager.IsLockedOutAsync(user))
+        if (user is null || !user.EmailConfirmed || await _userManager.IsLockedOutAsync(user))
             return null;
 
         var session = await CreateSessionAsync(user);

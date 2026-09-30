@@ -8,6 +8,7 @@ namespace CodyPlus.DAL.Data;
 public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<PasswordResetChallenge> PasswordResetChallenges => Set<PasswordResetChallenge>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -25,6 +26,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<IdentityUserLogin<string>>().ToTable("UserLogins");
         builder.Entity<IdentityRoleClaim<string>>().ToTable("RoleClaims");
         builder.Entity<IdentityUserToken<string>>().ToTable("UserTokens");
+
+        builder.Entity<PasswordResetChallenge>(entity =>
+        {
+            entity.ToTable("PasswordResetChallenges");
+            entity.HasKey(challenge => challenge.UserId);
+            entity.Property(challenge => challenge.CodeHash).HasMaxLength(256).IsRequired();
+            entity.Property(challenge => challenge.SecurityStamp).HasMaxLength(256).IsRequired();
+            entity.Property(challenge => challenge.AuthorizationTokenHash).HasMaxLength(64).IsUnicode(false);
+            entity.HasIndex(challenge => challenge.AuthorizationTokenHash).IsUnique()
+                .HasFilter("[AuthorizationTokenHash] IS NOT NULL");
+            entity.Property(challenge => challenge.Version).IsConcurrencyToken();
+            entity.HasOne(challenge => challenge.User).WithOne()
+                .HasForeignKey<PasswordResetChallenge>(challenge => challenge.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         builder.Entity<RefreshToken>(entity =>
         {

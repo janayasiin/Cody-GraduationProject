@@ -25,7 +25,8 @@ public static class AdminAccountSeedData
             {
                 UserName = email,
                 Email = email,
-                FullName = fullName
+                FullName = fullName,
+                EmailConfirmed = true
             };
 
             var createResult = await userManager.CreateAsync(admin, password);
@@ -38,6 +39,7 @@ public static class AdminAccountSeedData
         else if (await userManager.IsInRoleAsync(admin, IdentityRolesSeedData.AdminRole))
         {
             // Repeated startup must not reset an existing admin's password or profile.
+            await EnsureEmailConfirmedAsync(userManager, admin);
             return;
         }
         else if (!await userManager.CheckPasswordAsync(admin, password))
@@ -52,6 +54,21 @@ public static class AdminAccountSeedData
         {
             throw new InvalidOperationException(
                 $"Admin role assignment failed: {string.Join(", ", roleResult.Errors.Select(error => error.Code))}");
+        }
+        await EnsureEmailConfirmedAsync(userManager, admin);
+    }
+
+    private static async Task EnsureEmailConfirmedAsync(UserManager<ApplicationUser> userManager, ApplicationUser admin)
+    {
+        if (admin.EmailConfirmed) return;
+
+        // Only the trusted, configured seeded Admin is confirmed here, never public registrations.
+        admin.EmailConfirmed = true;
+        var result = await userManager.UpdateAsync(admin);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                $"Seeded Admin email confirmation failed: {string.Join(", ", result.Errors.Select(error => error.Code))}");
         }
     }
 }

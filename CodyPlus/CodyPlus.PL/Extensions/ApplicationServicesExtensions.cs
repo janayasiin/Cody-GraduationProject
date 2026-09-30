@@ -1,13 +1,29 @@
 using CodyPlus.BLL.Services.Authentication;
+using CodyPlus.BLL.Services.Email;
 
 namespace CodyPlus.PL.Extensions;
 
 public static class ApplicationServicesExtensions
 {
-    public static IServiceCollection AddApplicationServices(this IServiceCollection services)
+    public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddOptions<EmailConfirmationOptions>()
+            .Bind(configuration.GetSection(EmailConfirmationOptions.SectionName))
+            .Validate(settings => Uri.TryCreate(settings.PublicBaseUrl, UriKind.Absolute, out var url)
+                && url.Scheme == Uri.UriSchemeHttps && !string.IsNullOrWhiteSpace(url.Host)
+                && string.IsNullOrEmpty(url.UserInfo) && string.IsNullOrEmpty(url.Query)
+                && string.IsNullOrEmpty(url.Fragment),
+                "EmailConfirmation:PublicBaseUrl must be an absolute HTTPS URL without credentials, query, or fragment.")
+            .ValidateOnStart();
+        services.AddOptions<EmailSettings>()
+            .Bind(configuration.GetSection(EmailSettings.SectionName))
+            .ValidateDataAnnotations()
+            .Validate(settings => Uri.CheckHostName(settings.SmtpServer) != UriHostNameType.Unknown,
+                "EmailSettings:SmtpServer must be a valid SMTP host name.")
+            .ValidateOnStart();
+        services.AddScoped<IEmailSender, EmailSender>();
         return services;
     }
 }
