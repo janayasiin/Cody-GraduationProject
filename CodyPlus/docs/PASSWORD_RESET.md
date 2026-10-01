@@ -97,21 +97,22 @@ the user must wait for the cooldown and use Resend code.
 
 Up creates this table/index only. The generated Down removes only this new table
 if explicitly rolled back; it was not run. Older migration files are unchanged.
-The migration was generated, not applied to an existing Development or production
-database. Isolated tests use a disposable SQLite database. Apply to the intended
-Development SQL Server database before manually testing Gmail (check the effective
-DefaultConnection; do not point it at MonsterASP):
+This migration is part of the existing project history. The deployed authentication
+flow has been manually verified. Isolated tests use a disposable SQLite database.
+For a new Development database only, apply the existing migrations after checking
+the effective DefaultConnection (do not point local tests at production):
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet ef database update --project CodyPlus.DAL --startup-project CodyPlus.PL
 ```
 
-Use EF tooling compatible with .NET/EF Core 10. No production database was accessed.
+Use EF tooling compatible with .NET/EF Core 10. Automated checks do not apply
+migrations or access the production database.
 
-## Files and packages
+## Implementation reference
 
-Created:
+Feature files:
 - BLL/Services/Authentication/AuthenticationService.PasswordReset.cs (same partial service)
 - BLL/Services/Authentication/PasswordResetResult.cs
 - BLL/Services/Email/Templates/PasswordResetCodeTemplate.cs (reuses CodyPlusEmailLayout)
@@ -122,10 +123,10 @@ Created:
 - DAL/Models/PasswordResetChallenge.cs
 - DAL/Migrations/20260929210650_AddPasswordResetChallenges.cs and .Designer.cs
 - PL/Extensions/PasswordResetRateLimitExtensions.cs
-- tools/PasswordResetChecks/PasswordResetChecks.csproj and Program.cs
+- tests/CodyPlus.Authentication.Checks/CodyPlus.Authentication.Checks.csproj and Program.cs
 - docs/PASSWORD_RESET.md
 
-Modified:
+Related integration points:
 - BLL/Services/Authentication/AuthenticationService.cs: class becomes partial only
 - BLL/Services/Authentication/IAuthenticationService.cs: three reset operations
 - DAL/Data/ApplicationDbContext.cs: reset DbSet/mapping
@@ -142,8 +143,9 @@ to the extended scoped AuthenticationService. IEmailSender remains unchanged.
 
 ## Verification
 
-Run `dotnet run --project tools/PasswordResetChecks` separately from the main
-solution. It hosts the real controller/Identity services locally with captured
+The checks project is included in CodyPlus.slnx and built with the solution.
+Run `dotnet run --project tests/CodyPlus.Authentication.Checks` explicitly.
+It hosts the real controller/Identity services locally with captured
 mail and an isolated SQLite database. It prints check names, never secret values,
 and removes its own temporary database on completion. No real emails are sent.
 
@@ -162,4 +164,5 @@ Existing real seeded Admin data was not accessed or modified by these tests.
 
 The OpenAPI package security update resolves Microsoft.OpenApi to 2.7.5; the
 previous NU1903 warning is resolved.
-SQL Server migration application and real Gmail delivery remain manual checks.
+Real Gmail and deployed authentication have also been manually verified by the
+project owner; they are not exercised by the isolated automated checks.

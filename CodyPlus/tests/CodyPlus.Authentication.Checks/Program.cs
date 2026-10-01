@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CodyPlus.BLL.Services.Authentication;
@@ -20,8 +21,14 @@ using Microsoft.EntityFrameworkCore;
 var path = Path.Combine(Path.GetTempPath(), $"CodyPlus-reset-{Guid.NewGuid():N}.db");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
 builder.Logging.ClearProviders();
-builder.WebHost.UseUrls("http://127.0.0.1:0");
+using var certificateKey = RSA.Create(2048);
+var certificateRequest = new CertificateRequest("CN=localhost", certificateKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+using var generatedCertificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+// Reload so Windows Schannel can use the private key during TLS handshakes.
+using var certificate = X509CertificateLoader.LoadPkcs12(generatedCertificate.Export(X509ContentType.Pfx), null);
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
 builder.Services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite($"Data Source={path}"));
+builder.Services.AddScoped<ApplicationDbContext>(sp => new VerificationDbContext(sp.GetRequiredService<DbContextOptions<ApplicationDbContext>>()));
 builder.Services.AddIdentityServices();
 builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 builder.Services.Configure<JwtOptions>(o => { o.Issuer = "Test"; o.Audience = "Test"; o.Key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)); });
@@ -31,9 +38,12 @@ builder.Services.AddSingleton<IEmailSender>(mail);
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 builder.Services.AddPasswordResetRateLimiting();
+builder.Services.AddSpaAntiforgery();
+builder.Services.AddFrontendCors();
 builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
 await using var app = builder.Build();
 app.UseRouting();
+app.UseCors(CorsExtensions.FrontendPolicy);
 app.UseRateLimiter();
 app.MapControllers();
 const string email = "student@example.invalid", password = "Original1!Password", newPassword = "Changed2!Password";
@@ -75,8 +85,44 @@ try
         return true;
     });
     await app.StartAsync();
-    using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
-    async Task<HttpResponseMessage> Post(string route, object data) => await http.PostAsJsonAsync("/api/auth/" + route, data);
+    using var handler = new HttpClientHandler
+    {
+        CookieContainer = new CookieContainer(),
+        // Trust only this test run's ephemeral HTTPS certificate.
+        ServerCertificateCustomValidationCallback = (_, remote, _, _) => remote?.Thumbprint == certificate.Thumbprint
+    };
+    using var http = new HttpClient(handler) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
+    var csrfResponse = await http.GetAsync("/api/auth/csrf");
+    var csrf = (await csrfResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("requestToken").GetString()!;
+    var csrfCookie = csrfResponse.Headers.GetValues("Set-Cookie").Single();
+    Check(csrfResponse.StatusCode == HttpStatusCode.OK && !string.IsNullOrWhiteSpace(csrf)
+        && handler.CookieContainer.GetCookies(http.BaseAddress)["__Host-codyplus_csrf"] is not null
+        && csrfResponse.Headers.CacheControl!.NoStore
+        && csrfCookie.Contains("httponly", StringComparison.OrdinalIgnoreCase)
+        && csrfCookie.Contains("secure", StringComparison.OrdinalIgnoreCase)
+        && csrfCookie.Contains("samesite=none", StringComparison.OrdinalIgnoreCase), "CSRF bootstrap 200, no-store, HttpOnly Secure SameSite=None cookie");
+    async Task<HttpResponseMessage> Post(string route, object data)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/" + route) { Content = JsonContent.Create(data) };
+        if (route is "login" or "refresh" or "logout") request.Headers.Add("X-CSRF-TOKEN", csrf);
+        return await http.SendAsync(request);
+    }
+    foreach (var origin in new[] { "http://localhost:5173", "https://untrusted.example" })
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/api/auth/refresh");
+        request.Headers.Add("Origin", origin);
+        request.Headers.Add("Access-Control-Request-Method", "POST");
+        request.Headers.Add("Access-Control-Request-Headers", "X-CSRF-TOKEN,Content-Type");
+        var response = await http.SendAsync(request);
+        Check(response.Headers.Contains("Access-Control-Allow-Origin") == (origin == "http://localhost:5173"), "CORS allowlist: " + origin);
+        if (origin == "http://localhost:5173")
+            Check(response.StatusCode == HttpStatusCode.NoContent
+                && response.Headers.GetValues("Access-Control-Allow-Origin").Single() == origin
+                && response.Headers.GetValues("Access-Control-Allow-Credentials").Single() == "true",
+                "allowed preflight HTTP 204, exact origin, Allow-Credentials=true");
+        else
+            Check(!response.Headers.Contains("Access-Control-Allow-Credentials"), "unrelated preflight has no credentials permission");
+    }
     var registration = await Post("register", new RegisterRequest { Email = email, FullName = "Student <script>", Password = password, ConfirmPassword = password });
     Check(registration.StatusCode == HttpStatusCode.Created, "Register HTTP 201");
     userId = (await registration.Content.ReadFromJsonAsync<RegisterResponse>())!.Id;
@@ -84,7 +130,71 @@ try
     Check((await Post("login", new LoginRequest { Email = email, Password = password })).StatusCode == HttpStatusCode.Unauthorized, "unconfirmed Login HTTP 401");
     var link = WebUtility.HtmlDecode(Regex.Match(mail.Body, "href=\"([^\"]+)\"").Groups[1].Value);
     Check((await http.GetAsync(new Uri(link).PathAndQuery)).StatusCode == HttpStatusCode.OK, "confirm-email HTTP 200");
-    Check((await Post("login", new LoginRequest { Email = email, Password = password })).StatusCode == HttpStatusCode.OK, "confirmed Login HTTP 200");
+    var loginResponse = await Post("login", new LoginRequest { Email = email, Password = password });
+    Check(loginResponse.StatusCode == HttpStatusCode.OK, "confirmed Login HTTP 200");
+    var loginSession = (await loginResponse.Content.ReadFromJsonAsync<LoginResponse>())!;
+    Check(!string.IsNullOrWhiteSpace(loginSession.AccessToken), "login returns access token");
+    var cookieUri = new Uri(http.BaseAddress, "/api/auth/refresh");
+    var oldRefresh = handler.CookieContainer.GetCookies(cookieUri)["codyplus_refresh_token"]!.Value;
+    var refreshCookie = loginResponse.Headers.GetValues("Set-Cookie").Single();
+    Check(refreshCookie.Contains("samesite=none", StringComparison.OrdinalIgnoreCase)
+        && refreshCookie.Contains("httponly", StringComparison.OrdinalIgnoreCase)
+        && refreshCookie.Contains("secure", StringComparison.OrdinalIgnoreCase)
+        && refreshCookie.Contains("path=/api/auth") && refreshCookie.Contains("expires="), "refresh cookie flags, path and expiry preserved");
+    foreach (var route in new[] { "login", "refresh", "logout" })
+    {
+        Check((await http.PostAsJsonAsync("/api/auth/" + route, new { email, password })).StatusCode == HttpStatusCode.BadRequest, "missing CSRF blocks " + route + " HTTP 400");
+        using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/auth/" + route) { Content = JsonContent.Create(new { email, password }) };
+        bad.Headers.Add("X-CSRF-TOKEN", "invalid");
+        Check((await http.SendAsync(bad)).StatusCode == HttpStatusCode.BadRequest, "tampered CSRF blocks " + route + " HTTP 400");
+    }
+    using var otherHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, remote, _, _) => remote?.Thumbprint == certificate.Thumbprint };
+    using var otherBrowser = new HttpClient(otherHandler) { BaseAddress = http.BaseAddress };
+    var otherToken = (await otherBrowser.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("requestToken").GetString()!;
+    using var mismatch = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+    mismatch.Headers.Add("X-CSRF-TOKEN", otherToken);
+    Check((await http.SendAsync(mismatch)).StatusCode == HttpStatusCode.BadRequest, "other browser CSRF token rejected HTTP 400");
+    using var noCookieHandler = new HttpClientHandler { UseCookies = false, ServerCertificateCustomValidationCallback = (_, remote, _, _) => remote?.Thumbprint == certificate.Thumbprint };
+    using var noCookieBrowser = new HttpClient(noCookieHandler) { BaseAddress = http.BaseAddress };
+    noCookieBrowser.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf);
+    Check((await noCookieBrowser.PostAsJsonAsync("/api/auth/refresh", new { })).StatusCode == HttpStatusCode.BadRequest, "request token without CSRF cookie rejected HTTP 400");
+    async Task<HttpResponseMessage> SessionPost(string route)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/" + route);
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        request.Headers.Add("Origin", "http://localhost:5173");
+        return await http.SendAsync(request); // No request body; cookies supplied by CookieContainer.
+    }
+    var renewedResponse = await SessionPost("refresh");
+    Check(renewedResponse.StatusCode == HttpStatusCode.OK, "bodyless refresh with CSRF/cookies HTTP 200");
+    var renewedSession = (await renewedResponse.Content.ReadFromJsonAsync<RefreshTokenResponse>())!;
+    Check(!string.IsNullOrWhiteSpace(renewedSession.AccessToken) && renewedSession.AccessToken != loginSession.AccessToken,
+        "refresh returns a new access token");
+    Check(renewedResponse.Headers.GetValues("Access-Control-Allow-Origin").Single() == "http://localhost:5173"
+        && renewedResponse.Headers.GetValues("Access-Control-Allow-Credentials").Single() == "true",
+        "actual refresh response allows exact frontend origin and credentials");
+    var rotatedRefresh = handler.CookieContainer.GetCookies(cookieUri)["codyplus_refresh_token"]!.Value;
+    Check(rotatedRefresh != oldRefresh, "refresh cookie rotated");
+    using var replay = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+    replay.Headers.Add("Cookie", "__Host-codyplus_csrf=" + handler.CookieContainer.GetCookies(http.BaseAddress)["__Host-codyplus_csrf"]!.Value
+        + "; codyplus_refresh_token=" + oldRefresh);
+    Check((await noCookieBrowser.SendAsync(replay)).StatusCode == HttpStatusCode.Unauthorized, "old refresh token replay with valid CSRF HTTP 401");
+    var loggedOut = await SessionPost("logout");
+    Check(loggedOut.StatusCode == HttpStatusCode.NoContent, "valid CSRF logout HTTP 204");
+    var deletion = loggedOut.Headers.GetValues("Set-Cookie").Single();
+    Check(deletion.StartsWith("codyplus_refresh_token=;") && deletion.Contains("1970")
+        && deletion.Contains("path=/api/auth") && handler.CookieContainer.GetCookies(cookieUri)["codyplus_refresh_token"] is null,
+        "logout expires refresh cookie and client removes it");
+    Check(await InScope(async sp =>
+    {
+        var hash = sp.GetRequiredService<ITokenService>().HashOpaqueToken(rotatedRefresh);
+        return await sp.GetRequiredService<ApplicationDbContext>().RefreshTokens.AnyAsync(t => t.TokenHash == hash && t.RevokedAt != null);
+    }), "logout revoked the rotated refresh token in database");
+    Check((await SessionPost("refresh")).StatusCode == HttpStatusCode.Unauthorized, "after logout bodyless refresh HTTP 401");
+    using var revokedReplay = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+    revokedReplay.Headers.Add("Cookie", "__Host-codyplus_csrf=" + handler.CookieContainer.GetCookies(http.BaseAddress)["__Host-codyplus_csrf"]!.Value
+        + "; codyplus_refresh_token=" + rotatedRefresh);
+    Check((await noCookieBrowser.SendAsync(revokedReplay)).StatusCode == HttpStatusCode.Unauthorized, "revoked cookie replay after logout HTTP 401");
     Check(await InScope(async sp => await sp.GetRequiredService<UserManager<ApplicationUser>>().IsInRoleAsync((await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(userId))!, "User")), "Register still assigns User");
     var known = await Post("forgot-password", new { email });
     var code = mail.Code;
@@ -167,5 +277,16 @@ sealed class CapturedEmail : IEmailSender
     {
         if (Fail) throw new InvalidOperationException("Simulated delivery failure");
         Body = htmlBody; Count++; return Task.CompletedTask;
+    }
+}
+
+// SQLite cannot compare DateTimeOffset directly. Only this test model converts refresh expiry;
+// production keeps its existing SQL Server mapping and migration unchanged.
+sealed class VerificationDbContext(DbContextOptions<ApplicationDbContext> options) : ApplicationDbContext(options)
+{
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.Entity<RefreshToken>().Property(token => token.ExpiresAt).HasConversion<long>();
     }
 }

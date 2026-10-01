@@ -152,7 +152,7 @@ public partial class AuthenticationService : IAuthenticationService
         if (string.IsNullOrWhiteSpace(rawRefreshToken) || rawRefreshToken.Length != 86)
             return null;
 
-        var hash = _tokenService.HashRefreshToken(rawRefreshToken);
+        var hash = _tokenService.HashOpaqueToken(rawRefreshToken);
         var now = DateTimeOffset.UtcNow;
         var stored = await _dbContext.RefreshTokens.AsNoTracking()
             .SingleOrDefaultAsync(token => token.TokenHash == hash);
@@ -187,7 +187,7 @@ public partial class AuthenticationService : IAuthenticationService
         if (string.IsNullOrWhiteSpace(rawRefreshToken) || rawRefreshToken.Length != 86)
             return;
 
-        var hash = _tokenService.HashRefreshToken(rawRefreshToken);
+        var hash = _tokenService.HashOpaqueToken(rawRefreshToken);
         await _dbContext.RefreshTokens
             .Where(token => token.TokenHash == hash && token.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
@@ -196,14 +196,14 @@ public partial class AuthenticationService : IAuthenticationService
     private async Task<AuthenticationSession> CreateSessionAsync(ApplicationUser user) => new()
     {
         Response = _tokenService.CreateAccessToken(user, await _userManager.GetRolesAsync(user)),
-        RawRefreshToken = _tokenService.GenerateRefreshToken(),
+        RawRefreshToken = _tokenService.GenerateOpaqueToken(),
         RefreshTokenExpiresAt = DateTimeOffset.UtcNow.AddDays(_jwtOptions.RefreshTokenDays)
     };
 
     private RefreshToken CreateRefreshToken(string userId, AuthenticationSession session) => new()
     {
         UserId = userId,
-        TokenHash = _tokenService.HashRefreshToken(session.RawRefreshToken),
+        TokenHash = _tokenService.HashOpaqueToken(session.RawRefreshToken),
         CreatedAt = DateTimeOffset.UtcNow,
         ExpiresAt = session.RefreshTokenExpiresAt
     };

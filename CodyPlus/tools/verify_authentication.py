@@ -25,6 +25,9 @@ from http.cookies import SimpleCookie
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://localhost:7219"
 COOKIE = "codyplus_refresh_token"
+CSRF_COOKIE = "__Host-codyplus_csrf"
+csrf_cookie = ""
+csrf_token = ""
 # Only for the localhost development certificate in this verification script.
 TLS = ssl._create_unverified_context()
 
@@ -46,6 +49,10 @@ def call(path, body=None, token=None, cookie=None, method="POST"):
         headers["Authorization"] = "Bearer " + token
     if cookie:
         headers["Cookie"] = COOKIE + "=" + cookie
+    if csrf_cookie:
+        headers["Cookie"] = (headers.get("Cookie", "") + "; " if "Cookie" in headers else "") + CSRF_COOKIE + "=" + csrf_cookie
+    if method == "POST" and path in ["/api/auth/login", "/api/auth/refresh", "/api/auth/logout"]:
+        headers["X-CSRF-TOKEN"] = csrf_token
     request = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
                                      headers=headers, method=method)
     try:
@@ -67,7 +74,7 @@ def refresh_cookie(headers):
     cookies = SimpleCookie()
     cookies.load(headers.get("Set-Cookie", ""))
     value = cookies[COOKIE]
-    assert value["httponly"] and value["secure"] and value["samesite"].lower() == "strict"
+    assert value["httponly"] and value["secure"] and value["samesite"].lower() == "none"
     assert value["path"] == "/api/auth" and value["expires"]
     return value.value
 
@@ -85,9 +92,15 @@ def fingerprint():
 
 
 def main():
+    global csrf_cookie, csrf_token
     parser = argparse.ArgumentParser(description="Session checks with real email confirmation. Use a new email address you control.")
     parser.add_argument("--email", required=True, help="An unregistered email address you control; a confirmation email will be sent.")
     args = parser.parse_args()
+    bootstrap = expect("CSRF bootstrap", call("/api/auth/csrf", method="GET"), 200)
+    csrf_token = bootstrap[1]["requestToken"]
+    cookies = SimpleCookie()
+    cookies.load(bootstrap[2].get("Set-Cookie", ""))
+    csrf_cookie = cookies[CSRF_COOKIE].value
     project = ET.parse(ROOT / "CodyPlus.PL/CodyPlus.PL.csproj")
     secret_id = project.findtext(".//UserSecretsId")
     configuration = json.loads((Path(os.environ["APPDATA"]) / "Microsoft/UserSecrets" / secret_id / "secrets.json").read_text(encoding="utf-8-sig"))
@@ -124,7 +137,7 @@ def main():
     expected_signature = base64.urlsafe_b64encode(hmac.new(key, f"{header}.{payload}".encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
     assert hmac.compare_digest(signature, expected_signature)
     assert claims["exp"] - claims["iat"] == 15 * 60
-    print("PASS safe JSON, HttpOnly/Secure/Strict cookie, JWT claims/signature/lifetime")
+    print("PASS safe JSON, HttpOnly/Secure/None cookie, JWT claims/signature/lifetime")
 
     wrong = expect("Wrong password", call("/api/auth/login", {"email": email, "password": "Wrong1!"}), 401)
     unknown = expect("Unknown email", call("/api/auth/login", {"email": "unknown-" + email, "password": password}), 401)

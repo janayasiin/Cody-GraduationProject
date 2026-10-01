@@ -89,9 +89,9 @@ public partial class AuthenticationService
         else
         {
             // Random opaque token; reuse established random/hash helpers, never issue a session JWT here.
-            rawToken = _tokenService.GenerateRefreshToken();
+            rawToken = _tokenService.GenerateOpaqueToken();
             challenge.VerifiedAt = now;
-            challenge.AuthorizationTokenHash = _tokenService.HashRefreshToken(rawToken);
+            challenge.AuthorizationTokenHash = _tokenService.HashOpaqueToken(rawToken);
             challenge.AuthorizationExpiresAt = now.AddMinutes(10);
         }
         try
@@ -114,7 +114,7 @@ public partial class AuthenticationService
     {
         if (string.IsNullOrWhiteSpace(request.ResetToken) || request.ResetToken.Length != 86)
             return new(false, [InvalidReset]);
-        var hash = _tokenService.HashRefreshToken(request.ResetToken);
+        var hash = _tokenService.HashOpaqueToken(request.ResetToken);
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         var challenge = await _dbContext.PasswordResetChallenges.SingleOrDefaultAsync(c => c.AuthorizationTokenHash == hash);
         var now = DateTimeOffset.UtcNow;

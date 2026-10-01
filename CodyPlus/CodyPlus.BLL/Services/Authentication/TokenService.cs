@@ -46,8 +46,8 @@ public class TokenService(IOptions<JwtOptions> options) : ITokenService
         };
     }
 
-    public string GenerateRefreshToken() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(64));
+    public string GenerateOpaqueToken() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(64));
 
-    public string HashRefreshToken(string rawToken) =>
+    public string HashOpaqueToken(string rawToken) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
 }

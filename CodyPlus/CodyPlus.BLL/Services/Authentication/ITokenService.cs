@@ -6,6 +6,6 @@ namespace CodyPlus.BLL.Services.Authentication;
 public interface ITokenService
 {
     LoginResponse CreateAccessToken(ApplicationUser user, IList<string> roles);
-    string GenerateRefreshToken();
-    string HashRefreshToken(string rawToken);
+    string GenerateOpaqueToken();
+    string HashOpaqueToken(string rawToken);
 }

@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 
-namespace CodyPlus.PL.SeedData;
+namespace CodyPlus.DAL.SeedData;
 
 public static class IdentityRolesSeedData
 {

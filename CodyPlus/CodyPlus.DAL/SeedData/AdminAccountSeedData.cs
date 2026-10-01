@@ -1,7 +1,8 @@
 using CodyPlus.DAL.Models;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 
-namespace CodyPlus.PL.SeedData;
+namespace CodyPlus.DAL.SeedData;
 
 public static class AdminAccountSeedData
 {

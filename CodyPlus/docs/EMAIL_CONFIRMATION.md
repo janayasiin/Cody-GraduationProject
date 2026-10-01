@@ -13,7 +13,7 @@ Temporary authentication verification routes have also been removed.
    Protection token. Its UTF-8 bytes are Base64url-encoded for the URL, and query
    parameters are URI-escaped. There is no custom token table or migration.
 4. The existing IEmailSender sends the CodyPlus verification template. Register
-   returns 201 with id, fullName, email, and a new safe message field explaining
+   returns 201 with id, fullName, email, and a safe message field explaining
    that verification is required. Tokens are never returned in JSON.
 5. If delivery fails, Register still returns 201: the account is already saved.
 6. GET `/api/auth/confirm-email?userId=...&token=...` decodes the token and calls
@@ -40,10 +40,10 @@ account through UserManager.UpdateAsync if needed, without changing password,
 email, full name, or roles. Identity may update its internal concurrency stamp.
 No public endpoint can perform this Admin bypass.
 
-The current Development User Secrets have IdentitySeed:Enabled=true, so the
-repair runs on normal startup. On another deployment with an existing
-unconfirmed seeded Admin, run the configured seed once before enabling the new
-login rule for users. Ordinary pre-existing unconfirmed users are not silently marked confirmed.
+Seed implementations live in CodyPlus.DAL/SeedData. IdentitySeedExtensions in PL
+runs roles before the Admin within a scoped startup operation, only when
+IdentitySeed:Enabled is true. Seed credentials remain in external configuration.
+Ordinary pre-existing unconfirmed users are not silently marked confirmed.
 
 ## Configuration and deployment
 
@@ -64,7 +64,9 @@ secrets; none are copied into source.
 
 Identity's Data Protection key ring must be persisted across deployment/restart
 and shared when using multiple instances, with consistent application identity.
-Configure that storage and protection for the actual hosting environment.
+DataProtectionExtensions uses application name CodyPlus and persists keys at
+Path.Combine(ContentRootPath, "..", "Private", "dataprotection-keys"). Preserve
+that private directory across publishing and restrict its filesystem permissions.
 Losing the key ring invalidates outstanding confirmation links. Data Protection
 keys are distinct from the JWT signing key. Do not capture confirmation query
 strings in reverse-proxy/access logs or analytics: the URL contains the bearer
@@ -80,22 +82,21 @@ and URLs are HTML-encoded. Future email templates can reuse the layout without
 putting HTML into controllers. PL Pages/EmailConfirmationPage.cs owns the safe
 success/failure web pages.
 
-An isolated temporary SQLite harness with a captured IEmailSender verified:
+Historical verification from the original captured-email harness included:
 registration/role assignment, closed transaction before SMTP, escaped user name,
 blocked unconfirmed login, valid confirmation, invalid/malformed/missing/expired/
 used token handling, confirmed login, SMTP-failure handling, and existing Admin seed repair
 without password/role changes. No real email or Development database was used
-by these checks. The Development SQL connection check timed out, so the real
-Admin row was not modified or verified during this change.
+by those isolated checks. Current automated regression checks live in
+tests/CodyPlus.Authentication.Checks and run without real email or production data.
 
-Restart the currently running API to load the change and run the enabled seed.
 For a real end-to-end session test with an address you control:
 
 ```powershell
 python tools/verify_authentication.py --email "an-unregistered-address-you-control@example.com"
 ```
 
-The script now checks that login is blocked, then waits for you to click the
+The script checks that login is blocked, then waits for you to click the
 verification link before running the existing JWT/refresh/logout checks.
 The URL's localhost host is reachable only on the development computer; use a
 proper public HTTPS backend URL when testing from another device.

@@ -88,25 +88,73 @@ After logout, clients should discard their access token from memory.
 ## Cookie and deployment
 
 Cookie: `codyplus_refresh_token`; HttpOnly=true; Secure=true in all environments;
-SameSite=Strict; Path=/api/auth; Expires matches the refresh row; host-only (no
+SameSite=None; Path=/api/auth; Expires matches the refresh row; host-only (no
 Domain). Deletion uses the same name/path/security attributes.
 
-Development Swagger and API use the same HTTPS origin. No CORS policy is added
-because no frontend origin has been chosen. A future React app on a different
-origin must send `credentials: 'include'` for login/refresh/logout, and the API
-must allow only that explicit origin with credentials (never wildcard origins).
-Different origin does not always mean different site: if both are same-site
-HTTPS hosts, Strict can remain. For genuinely cross-site deployment, changing
-SameSite to None requires Secure=true and explicit CSRF protection/origin
-validation for cookie-based session endpoints before enabling that deployment.
-Do not use CORS alone as CSRF protection. Browser third-party-cookie policies
-may still prevent cross-site cookies; a same-site deployment is preferable.
+The Frontend CORS policy allows exactly http://localhost:5173 with credentials,
+any method and any header. Browser third-party-cookie policies can still block
+cookies between localhost and https://codyplus.runasp.net, even with SameSite=None.
+Use an appropriate same-site hosting arrangement if that browser restriction applies.
+
+## React session requests and CSRF
+
+GET `/api/auth/csrf` with `credentials: "include"` returns `{ "requestToken": "..." }`
+and sets `__Host-codyplus_csrf`, an HttpOnly, Secure, SameSite=None, host-only
+session cookie with Path=/. The response is no-store. JavaScript reads only the
+request token from JSON; both cookies remain HttpOnly. Keep that request token
+in memory, never log it. Re-fetch on page load or after a CSRF validation failure.
+
+Send the request token as `X-CSRF-TOKEN` with credentials enabled for login,
+refresh and logout. A scoped API authorization filter calls the built-in
+IAntiforgery.ValidateRequestAsync before any action logic. A missing, malformed,
+or mismatched cookie/request-token pair returns safe 400 ProblemDetails. Login
+is protected against login CSRF as well as refresh/logout session operations.
+The tokens use the existing Data Protection configuration; no persistence or
+JWT changes are involved. A hostile origin cannot read the bootstrap JSON under
+the restricted CORS policy, and a token from its own cookie does not match yours.
+
+Do not attach Authorization to csrf/login/refresh/logout requests. These session
+requests do not need a JWT. Antiforgery tokens are bound to the current principal;
+mixing anonymous bootstrap with authenticated Bearer requests can invalidate them.
+Use a separate client or omit the global JWT interceptor for these four routes.
+
+```javascript
+const api = "https://codyplus.runasp.net";
+const csrfResponse = await fetch(`${api}/api/auth/csrf`, {
+  credentials: "include", cache: "no-store"
+});
+if (!csrfResponse.ok) throw new Error("Could not initialize session protection.");
+const { requestToken } = await csrfResponse.json();
+
+// Login: JSON credentials plus CSRF header and browser-managed cookies.
+await fetch(`${api}/api/auth/login`, {
+  method: "POST", credentials: "include",
+  headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": requestToken },
+  body: JSON.stringify({ email, password })
+});
+
+// Refresh and logout: no body and no Authorization header required.
+await fetch(`${api}/api/auth/refresh`, {
+  method: "POST", credentials: "include",
+  headers: { "X-CSRF-TOKEN": requestToken }
+});
+await fetch(`${api}/api/auth/logout`, {
+  method: "POST", credentials: "include",
+  headers: { "X-CSRF-TOKEN": requestToken }
+});
+```
+
+Check every response status in the frontend. A CSRF failure is 400; an invalid
+refresh session remains 401 after successful CSRF validation. Logout remains
+204 for valid-CSRF requests, including already logged-out clients. A JWT Bearer
+token cannot replace the CSRF header. No new CSRF requirement is applied to
+registration, email confirmation, or the OTP/password-reset endpoints.
 
 Production must keep HTTPS and Secure cookies, supply Jwt__Key via deployment
 secrets/environment variables, and configure the appropriate issuer/audience.
 Behind a reverse proxy, configure trusted forwarded headers/HTTPS termination
 for that deployment. User Secrets are development storage, not a production
-secret vault. Keep Swagger disabled outside Development.
+secret vault. Swagger is currently temporarily enabled in Production for testing.
 
 ## Swagger
 
@@ -115,6 +163,11 @@ Bearer security scheme and requirements only on authorized operations. Enter
 only the JWT into Authorize; Swagger adds `Authorization: Bearer ...`.
 Swagger authorization persistence is not enabled. Register/login/refresh/logout
 remain anonymous; refresh/logout authenticate via their cookie as appropriate.
+For Swagger session tests, first execute GET /api/auth/csrf, copy requestToken,
+then paste it into the X-CSRF-TOKEN header field of login/refresh/logout. The
+same-origin browser sends both HttpOnly cookies automatically. The existing
+Swagger UI setup and Bearer Authorize scheme are unchanged; the header field
+comes from controller parameter metadata. Authorize alone does not satisfy CSRF.
 
 Temporary authentication-check endpoints have been removed after verification.
 The session script checks JWT claims/signatures locally; it no longer tests
@@ -139,6 +192,17 @@ No raw refresh-token column exists. Revoked/expired rows are retained for now;
 automatic cleanup and session-management UI are outside this step.
 
 ## Verification
+
+The solution includes tests/CodyPlus.Authentication.Checks, an isolated HTTPS
+regression runner with captured email and a disposable SQLite database. Run:
+
+```powershell
+dotnet run --project tests/CodyPlus.Authentication.Checks
+```
+
+It does not send real emails or access production data. The following Python
+script is a separate operator-run check against Development SQL Server and
+sends a real confirmation email to the provided address.
 
 Start the Development API with seeding disabled, then use Python 3:
 

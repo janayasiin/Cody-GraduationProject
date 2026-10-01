@@ -15,6 +15,8 @@ namespace CodyPlus.PL
             builder.Services.AddApplicationServices(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
             builder.Services.AddJwtAuthentication(builder.Configuration);
+            builder.Services.AddFrontendCors();
+            builder.Services.AddSpaAntiforgery();
 
             builder.Services.AddControllers();
             builder.Services.AddSwaggerDocumentation();
@@ -23,16 +25,15 @@ namespace CodyPlus.PL
             await app.SeedIdentityAsync();
 
             // Configure the HTTP request pipeline.
-            if (app.Environment.IsDevelopment())
-            {
-                app.MapOpenApi();
-                app.UseSwaggerUI(options =>
-                    options.SwaggerEndpoint("/openapi/v1.json", "CodyPlus API v1"));
-            }
+            // Temporarily available in Production for API integration testing.
+            app.MapOpenApi();
+            app.UseSwaggerUI(options =>
+                options.SwaggerEndpoint("/openapi/v1.json", "CodyPlus API v1"));
 
             app.UseHttpsRedirection();
 
             app.UseRouting();
+            app.UseCors(CorsExtensions.FrontendPolicy);
             app.UseRateLimiter();
 
             app.UseAuthentication();

@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using CodyPlus.PL.Pages;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Antiforgery;
+using CodyPlus.PL.Filters;
 
 namespace CodyPlus.PL.Controllers;
 
@@ -50,11 +52,23 @@ public class AuthController : ControllerBase
         }
     }
 
+    [HttpGet("csrf")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult GetCsrfToken([FromServices] IAntiforgery antiforgery)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var tokens = antiforgery.GetAndStoreTokens(HttpContext);
+        return Ok(new { requestToken = tokens.RequestToken });
+    }
+
     [HttpPost("login")]
+    [ServiceFilter(typeof(CsrfValidationFilter))]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<LoginResponse>> Login(LoginRequest request)
+    // The header parameter exposes the required header in OpenAPI; the antiforgery filter validates it.
+    public async Task<ActionResult<LoginResponse>> Login(LoginRequest request,
+        [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
         try
@@ -102,9 +116,12 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("refresh")]
+    [ServiceFilter(typeof(CsrfValidationFilter))]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<RefreshTokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
-    public async Task<ActionResult<RefreshTokenResponse>> Refresh()
+    public async Task<ActionResult<RefreshTokenResponse>> Refresh(
+        [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
         try
@@ -130,8 +147,11 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("logout")]
+    [ServiceFilter(typeof(CsrfValidationFilter))]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout(
+        [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
         try
@@ -222,7 +242,7 @@ public class AuthController : ControllerBase
     {
         HttpOnly = true,
         Secure = true,
-        SameSite = SameSiteMode.Strict,
+        SameSite = SameSiteMode.None,
         Path = "/api/auth",
         Expires = expires,
         IsEssential = true
