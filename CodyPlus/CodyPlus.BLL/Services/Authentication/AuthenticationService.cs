@@ -40,7 +40,8 @@ public partial class AuthenticationService : IAuthenticationService
     {
         if (await _userManager.FindByEmailAsync(request.Email) is not null)
         {
-            return new(null, ["An account with this email already exists."]);
+            return new(null, ["An account with this email already exists."])
+            { ErrorCodes = [AuthenticationCodes.EmailAlreadyExists] };
         }
 
         // Identity's EF stores share this scoped context. Both writes commit together.
@@ -57,7 +58,8 @@ public partial class AuthenticationService : IAuthenticationService
             var createResult = await _userManager.CreateAsync(user, request.Password);
             if (!createResult.Succeeded)
             {
-                return new(null, createResult.Errors.Select(ToClientError).Distinct().ToArray());
+                return new(null, createResult.Errors.Select(ToClientError).Distinct().ToArray())
+                { ErrorCodes = createResult.Errors.Select(ToClientErrorCode).Distinct().ToArray() };
             }
 
             // Public registration always assigns User, regardless of extra client JSON fields.
@@ -78,6 +80,7 @@ public partial class AuthenticationService : IAuthenticationService
             Id = user.Id,
             FullName = user.FullName,
             Email = user.Email!,
+            ConfirmationEmailSent = emailSent,
             Message = emailSent
                 ? "Registration successful. Please check your email and verify it before signing in."
                 : "Registration successful. Email verification is required, but the email could not be sent."
@@ -90,12 +93,12 @@ public partial class AuthenticationService : IAuthenticationService
         if (user is null || await _userManager.IsLockedOutAsync(user)
             || !await _userManager.CheckPasswordAsync(user, request.Password))
         {
-            return new() { Error = "Invalid email or password." };
+            return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
         }
 
         // Check only after password verification; incorrect credentials keep the same generic error.
         if (!await _userManager.IsEmailConfirmedAsync(user))
-            return new() { Error = "Please verify your email before signing in." };
+            return new() { Error = "Please verify your email before signing in.", Code = AuthenticationCodes.EmailNotVerified };
 
         var session = await CreateSessionAsync(user);
         _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
@@ -216,5 +219,19 @@ public partial class AuthenticationService : IAuthenticationService
             or "PasswordRequiresLower" or "PasswordRequiresUpper" or "PasswordRequiresUniqueChars"
             => error.Description,
         _ => "Registration could not be completed. Please check your details."
+    };
+
+    // Allowlist public validation codes; never forward arbitrary Identity codes.
+    private static string ToClientErrorCode(IdentityError error) => error.Code switch
+    {
+        "DuplicateEmail" or "DuplicateUserName" => AuthenticationCodes.EmailAlreadyExists,
+        "InvalidEmail" or "InvalidUserName" => AuthenticationCodes.InvalidEmail,
+        "PasswordTooShort" => AuthenticationCodes.PasswordTooShort,
+        "PasswordRequiresNonAlphanumeric" => AuthenticationCodes.PasswordRequiresNonAlphanumeric,
+        "PasswordRequiresDigit" => AuthenticationCodes.PasswordRequiresDigit,
+        "PasswordRequiresLower" => AuthenticationCodes.PasswordRequiresLower,
+        "PasswordRequiresUpper" => AuthenticationCodes.PasswordRequiresUpper,
+        "PasswordRequiresUniqueChars" => AuthenticationCodes.PasswordRequiresUniqueChars,
+        _ => AuthenticationCodes.OperationFailed
     };
 }

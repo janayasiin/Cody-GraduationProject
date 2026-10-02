@@ -113,18 +113,18 @@ public partial class AuthenticationService
     public async Task<PasswordResetResult> ResetPasswordAsync(ResetPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.ResetToken) || request.ResetToken.Length != 86)
-            return new(false, [InvalidReset]);
+            return new(false, [InvalidReset]) { ErrorCodes = [AuthenticationCodes.InvalidResetAuthorization] };
         var hash = _tokenService.HashOpaqueToken(request.ResetToken);
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         var challenge = await _dbContext.PasswordResetChallenges.SingleOrDefaultAsync(c => c.AuthorizationTokenHash == hash);
         var now = DateTimeOffset.UtcNow;
         if (challenge is null || challenge.VerifiedAt is null || challenge.ConsumedAt is not null
             || challenge.AuthorizationExpiresAt is null || challenge.AuthorizationExpiresAt <= now)
-            return new(false, [InvalidReset]);
+            return new(false, [InvalidReset]) { ErrorCodes = [AuthenticationCodes.InvalidResetAuthorization] };
         var user = await _userManager.FindByIdAsync(challenge.UserId);
         if (user is null || !user.EmailConfirmed || await _userManager.IsLockedOutAsync(user)
             || challenge.SecurityStamp != await _userManager.GetSecurityStampAsync(user))
-            return new(false, [InvalidReset]);
+            return new(false, [InvalidReset]) { ErrorCodes = [AuthenticationCodes.InvalidResetAuthorization] };
 
         challenge.ConsumedAt = now;
         challenge.Version = Guid.NewGuid();
@@ -135,13 +135,14 @@ public partial class AuthenticationService
         }
         catch (DbUpdateConcurrencyException)
         {
-            return new(false, [InvalidReset]);
+            return new(false, [InvalidReset]) { ErrorCodes = [AuthenticationCodes.InvalidResetAuthorization] };
         }
         var identityToken = await _userManager.GeneratePasswordResetTokenAsync(user);
         var result = await _userManager.ResetPasswordAsync(user, identityToken, request.NewPassword);
         if (!result.Succeeded)
             return new(false, result.Errors.Select(error => error.Code.StartsWith("Password", StringComparison.Ordinal)
-                ? error.Description : "Password reset could not be completed.").Distinct().ToArray());
+                ? error.Description : "Password reset could not be completed.").Distinct().ToArray())
+            { ErrorCodes = result.Errors.Select(ToClientErrorCode).Distinct().ToArray() };
 
         await _dbContext.RefreshTokens.Where(token => token.UserId == user.Id && token.RevokedAt == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, (DateTimeOffset?)now));

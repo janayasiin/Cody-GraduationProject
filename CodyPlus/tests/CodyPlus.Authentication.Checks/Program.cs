@@ -40,7 +40,7 @@ builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
 builder.Services.AddPasswordResetRateLimiting();
 builder.Services.AddSpaAntiforgery();
 builder.Services.AddFrontendCors();
-builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
+builder.Services.AddControllers().AddAuthenticationResponseCodes().AddApplicationPart(typeof(AuthController).Assembly);
 await using var app = builder.Build();
 app.UseRouting();
 app.UseCors(CorsExtensions.FrontendPolicy);
@@ -107,6 +107,17 @@ try
         if (route is "login" or "refresh" or "logout") request.Headers.Add("X-CSRF-TOKEN", csrf);
         return await http.SendAsync(request);
     }
+    async Task CheckCode(HttpResponseMessage response, HttpStatusCode status, string code, params string[] errorCodes)
+    {
+        var json = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        Check(response.StatusCode == status && json.GetProperty("code").GetString() == code,
+            $"contract {code}: HTTP {(int)status}");
+        if (errorCodes.Length > 0)
+        {
+            var actual = json.GetProperty("errorCodes").EnumerateArray().Select(value => value.GetString()).ToArray();
+            Check(errorCodes.All(actual.Contains) && json.TryGetProperty("errors", out _), "structured validation codes and legacy errors retained");
+        }
+    }
     foreach (var origin in new[] { "http://localhost:5173", "https://untrusted.example" })
     {
         using var request = new HttpRequestMessage(HttpMethod.Options, "/api/auth/refresh");
@@ -125,11 +136,51 @@ try
     }
     var registration = await Post("register", new RegisterRequest { Email = email, FullName = "Student <script>", Password = password, ConfirmPassword = password });
     Check(registration.StatusCode == HttpStatusCode.Created, "Register HTTP 201");
-    userId = (await registration.Content.ReadFromJsonAsync<RegisterResponse>())!.Id;
+    var registered = (await registration.Content.ReadFromJsonAsync<RegisterResponse>())!;
+    userId = registered.Id;
+    Check(registered.ConfirmationEmailSent && !string.IsNullOrEmpty(registered.Message), "registration reports delivery and retains message");
+    await CheckCode(await Post("register", new RegisterRequest { Email = email, FullName = "Student", Password = password, ConfirmPassword = password }),
+        HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed, AuthenticationCodes.EmailAlreadyExists);
+    await CheckCode(await Post("register", new RegisterRequest { Email = "weak@example.invalid", FullName = "Student", Password = "weak", ConfirmPassword = "weak" }),
+        HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed, AuthenticationCodes.PasswordTooShort,
+        AuthenticationCodes.PasswordRequiresDigit, AuthenticationCodes.PasswordRequiresUpper, AuthenticationCodes.PasswordRequiresNonAlphanumeric);
+    await CheckCode(await Post("login", new { email = "invalid" }), HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed);
+    using (var malformed = await http.PostAsync("/api/auth/register", new StringContent("{", System.Text.Encoding.UTF8, "application/json")))
+        await CheckCode(malformed, HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed);
+    await CheckCode(await Post("login", new { email, password }), HttpStatusCode.Unauthorized, AuthenticationCodes.EmailNotVerified);
+    var wrongLogin = await Post("login", new { email, password = "Wrong1!Password" });
+    var unknownLogin = await Post("login", new { email = "unknown@example.invalid", password });
+    await CheckCode(wrongLogin, HttpStatusCode.Unauthorized, AuthenticationCodes.InvalidCredentials);
+    await CheckCode(unknownLogin, HttpStatusCode.Unauthorized, AuthenticationCodes.InvalidCredentials);
+    var wrongJson = await wrongLogin.Content.ReadFromJsonAsync<JsonElement>();
+    var unknownJson = await unknownLogin.Content.ReadFromJsonAsync<JsonElement>();
+    Check(wrongJson.GetProperty("title").GetString() == unknownJson.GetProperty("title").GetString(), "unknown and wrong password keep generic legacy title");
+    await InScope(async sp =>
+    {
+        var manager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = (await manager.FindByIdAsync(userId))!;
+        await manager.SetLockoutEnabledAsync(user, true);
+        await manager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddMinutes(5));
+        return true;
+    });
+    await CheckCode(await Post("login", new { email, password }), HttpStatusCode.Unauthorized, AuthenticationCodes.InvalidCredentials);
+    await InScope(async sp =>
+    {
+        var manager = sp.GetRequiredService<UserManager<ApplicationUser>>();
+        await manager.SetLockoutEndDateAsync((await manager.FindByIdAsync(userId))!, null);
+        return true;
+    });
     Check((await Post("register", new RegisterRequest { Email = email, FullName = "Student", Password = password, ConfirmPassword = password })).StatusCode == HttpStatusCode.BadRequest, "duplicate Register HTTP 400");
     Check((await Post("login", new LoginRequest { Email = email, Password = password })).StatusCode == HttpStatusCode.Unauthorized, "unconfirmed Login HTTP 401");
     var link = WebUtility.HtmlDecode(Regex.Match(mail.Body, "href=\"([^\"]+)\"").Groups[1].Value);
     Check((await http.GetAsync(new Uri(link).PathAndQuery)).StatusCode == HttpStatusCode.OK, "confirm-email HTTP 200");
+    mail.Fail = true;
+    var deliveryFailed = await Post("register", new RegisterRequest { Email = "delivery-failed@example.invalid", FullName = "Student", Password = password, ConfirmPassword = password });
+    var deliveryResult = (await deliveryFailed.Content.ReadFromJsonAsync<RegisterResponse>())!;
+    Check(deliveryFailed.StatusCode == HttpStatusCode.Created && !deliveryResult.ConfirmationEmailSent
+        && !string.IsNullOrEmpty(deliveryResult.Message), "failed confirmation delivery retains 201/account and reports false");
+    await CheckCode(await Post("login", new { email = "delivery-failed@example.invalid", password }), HttpStatusCode.Unauthorized, AuthenticationCodes.EmailNotVerified);
+    mail.Fail = false;
     var loginResponse = await Post("login", new LoginRequest { Email = email, Password = password });
     Check(loginResponse.StatusCode == HttpStatusCode.OK, "confirmed Login HTTP 200");
     var loginSession = (await loginResponse.Content.ReadFromJsonAsync<LoginResponse>())!;
@@ -143,7 +194,7 @@ try
         && refreshCookie.Contains("path=/api/auth") && refreshCookie.Contains("expires="), "refresh cookie flags, path and expiry preserved");
     foreach (var route in new[] { "login", "refresh", "logout" })
     {
-        Check((await http.PostAsJsonAsync("/api/auth/" + route, new { email, password })).StatusCode == HttpStatusCode.BadRequest, "missing CSRF blocks " + route + " HTTP 400");
+        await CheckCode(await http.PostAsJsonAsync("/api/auth/" + route, new { email, password }), HttpStatusCode.BadRequest, AuthenticationCodes.InvalidCsrfToken);
         using var bad = new HttpRequestMessage(HttpMethod.Post, "/api/auth/" + route) { Content = JsonContent.Create(new { email, password }) };
         bad.Headers.Add("X-CSRF-TOKEN", "invalid");
         Check((await http.SendAsync(bad)).StatusCode == HttpStatusCode.BadRequest, "tampered CSRF blocks " + route + " HTTP 400");
@@ -190,13 +241,14 @@ try
         var hash = sp.GetRequiredService<ITokenService>().HashOpaqueToken(rotatedRefresh);
         return await sp.GetRequiredService<ApplicationDbContext>().RefreshTokens.AnyAsync(t => t.TokenHash == hash && t.RevokedAt != null);
     }), "logout revoked the rotated refresh token in database");
-    Check((await SessionPost("refresh")).StatusCode == HttpStatusCode.Unauthorized, "after logout bodyless refresh HTTP 401");
+    await CheckCode(await SessionPost("refresh"), HttpStatusCode.Unauthorized, AuthenticationCodes.InvalidSession);
     using var revokedReplay = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
     revokedReplay.Headers.Add("Cookie", "__Host-codyplus_csrf=" + handler.CookieContainer.GetCookies(http.BaseAddress)["__Host-codyplus_csrf"]!.Value
         + "; codyplus_refresh_token=" + rotatedRefresh);
     Check((await noCookieBrowser.SendAsync(revokedReplay)).StatusCode == HttpStatusCode.Unauthorized, "revoked cookie replay after logout HTTP 401");
     Check(await InScope(async sp => await sp.GetRequiredService<UserManager<ApplicationUser>>().IsInRoleAsync((await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(userId))!, "User")), "Register still assigns User");
     var known = await Post("forgot-password", new { email });
+    await CheckCode(known, HttpStatusCode.OK, AuthenticationCodes.PasswordResetRequested);
     var code = mail.Code;
     var count = mail.Count;
     var unknown = await Post("forgot-password", new { email = "unknown@example.invalid" });
@@ -206,17 +258,17 @@ try
     Check(await InScope(async sp => { var row = await sp.GetRequiredService<ApplicationDbContext>().PasswordResetChallenges.SingleAsync(); return row.CodeHash != code && row.CodeHash.Length > 80 && row.ExpiresAt - row.CreatedAt == TimeSpan.FromMinutes(10); }), "salted hash persisted, no raw OTP, 10 minute expiry");
     Check((await Post("verify-password-reset-code", new { email, code = "abc123" })).StatusCode == HttpStatusCode.BadRequest, "malformed OTP HTTP 400");
     var wrong = code == "000000" ? "000001" : "000000";
-    Check((await Post("verify-password-reset-code", new { email, code = wrong })).StatusCode == HttpStatusCode.BadRequest, "wrong OTP HTTP 400");
+    await CheckCode(await Post("verify-password-reset-code", new { email, code = wrong }), HttpStatusCode.BadRequest, AuthenticationCodes.InvalidResetCode);
     var verified = await Post("verify-password-reset-code", new { email, code });
     Check(verified.StatusCode == HttpStatusCode.OK, "correct OTP HTTP 200");
     var authorization = (await verified.Content.ReadFromJsonAsync<VerifyPasswordResetCodeResponse>())!;
     Check((await Post("verify-password-reset-code", new { email, code })).StatusCode == HttpStatusCode.BadRequest, "used OTP HTTP 400");
     Check((await Login(password)).Session is not null, "verification alone does not change password");
     Check(await InScope(async sp => { var row = await sp.GetRequiredService<ApplicationDbContext>().PasswordResetChallenges.SingleAsync(); return row.AuthorizationTokenHash!.Length == 64 && row.AuthorizationTokenHash != authorization.ResetToken; }), "only reset authorization SHA256 hash stored");
-    Check((await Post("reset-password", new { resetToken = new string('x', 86), newPassword })).StatusCode == HttpStatusCode.BadRequest, "unverified reset HTTP 400");
-    Check((await Post("reset-password", new { resetToken = authorization.ResetToken, newPassword = "weak" })).StatusCode == HttpStatusCode.BadRequest, "Identity weak password HTTP 400");
+    await CheckCode(await Post("reset-password", new { resetToken = new string('x', 86), newPassword }), HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed, AuthenticationCodes.InvalidResetAuthorization);
+    await CheckCode(await Post("reset-password", new { resetToken = authorization.ResetToken, newPassword = "weak" }), HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed, AuthenticationCodes.PasswordTooShort, AuthenticationCodes.PasswordRequiresUpper, AuthenticationCodes.PasswordRequiresDigit, AuthenticationCodes.PasswordRequiresNonAlphanumeric);
     var reset = await Post("reset-password", new { resetToken = authorization.ResetToken, newPassword });
-    Check(reset.StatusCode == HttpStatusCode.OK, "valid reset HTTP 200 after weak-password retry");
+    await CheckCode(reset, HttpStatusCode.OK, AuthenticationCodes.PasswordResetCompleted);
     Check((await Post("reset-password", new { resetToken = authorization.ResetToken, newPassword })).StatusCode == HttpStatusCode.BadRequest, "authorization replay HTTP 400");
     Check(await InScope(async sp => !await sp.GetRequiredService<ApplicationDbContext>().RefreshTokens.AnyAsync(t => t.UserId == userId && t.RevokedAt == null)), "existing refresh tokens all revoked");
     Check((await Post("login", new LoginRequest { Email = email, Password = password })).StatusCode == HttpStatusCode.Unauthorized, "old password Login HTTP 401");

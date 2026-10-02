@@ -1,3 +1,4 @@
+using CodyPlus.DAL.DTOs.Authentication;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -19,7 +20,8 @@ public sealed class CsrfValidationFilter(IAntiforgery antiforgery) : IAsyncAutho
             context.Result = new BadRequestObjectResult(new ProblemDetails
             {
                 Status = StatusCodes.Status400BadRequest,
-                Title = "Invalid CSRF token. Obtain a new token and try again."
+                Title = "Invalid CSRF token. Obtain a new token and try again.",
+                Extensions = { ["code"] = AuthenticationCodes.InvalidCsrfToken }
             });
         }
     }

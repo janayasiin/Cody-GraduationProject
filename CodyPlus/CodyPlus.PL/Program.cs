@@ -18,7 +18,7 @@ namespace CodyPlus.PL
             builder.Services.AddFrontendCors();
             builder.Services.AddSpaAntiforgery();
 
-            builder.Services.AddControllers();
+            builder.Services.AddControllers().AddAuthenticationResponseCodes();
             builder.Services.AddSwaggerDocumentation();
 
             var app = builder.Build();

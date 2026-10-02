@@ -39,7 +39,8 @@ public class AuthController : ControllerBase
                     ModelState.AddModelError("Registration", error);
                 }
 
-                return ValidationProblem(ModelState);
+                return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
+                { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
             }
 
             return StatusCode(StatusCodes.Status201Created, result.User);
@@ -48,7 +49,8 @@ public class AuthController : ControllerBase
         {
             _logger.LogError(exception, "User registration failed.");
             return Problem(statusCode: StatusCodes.Status500InternalServerError,
-                title: "Registration could not be completed. Please try again later.");
+                title: "Registration could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 
@@ -76,7 +78,8 @@ public class AuthController : ControllerBase
             var result = await _authenticationService.LoginAsync(request);
             var session = result.Session;
             if (session is null)
-                return Problem(statusCode: 401, title: result.Error ?? "Invalid email or password.");
+                return Problem(statusCode: 401, title: result.Error ?? "Invalid email or password.",
+                    extensions: new Dictionary<string, object?> { ["code"] = result.Code ?? AuthenticationCodes.InvalidCredentials });
 
             SetRefreshCookie(session);
             return Ok(session.Response);
@@ -84,7 +87,8 @@ public class AuthController : ControllerBase
         catch (Exception exception)
         {
             _logger.LogError(exception, "Login failed.");
-            return Problem(statusCode: 500, title: "Login could not be completed. Please try again later.");
+            return Problem(statusCode: 500, title: "Login could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 
@@ -129,7 +133,8 @@ public class AuthController : ControllerBase
             var rawToken = Request.Cookies[RefreshCookieName];
             var session = string.IsNullOrWhiteSpace(rawToken) ? null : await _authenticationService.RefreshAsync(rawToken);
             if (session is null)
-                return Problem(statusCode: 401, title: "Invalid or expired session. Please log in again.");
+                return Problem(statusCode: 401, title: "Invalid or expired session. Please log in again.",
+                    extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidSession });
 
             SetRefreshCookie(session);
             return Ok(new RefreshTokenResponse
@@ -142,7 +147,8 @@ public class AuthController : ControllerBase
         catch (Exception exception)
         {
             _logger.LogError(exception, "Session refresh failed.");
-            return Problem(statusCode: 500, title: "Session refresh could not be completed. Please try again later.");
+            return Problem(statusCode: 500, title: "Session refresh could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 
@@ -163,7 +169,8 @@ public class AuthController : ControllerBase
         catch (Exception exception)
         {
             _logger.LogError(exception, "Logout failed.");
-            return Problem(statusCode: 500, title: "Logout could not be completed. Please try again later.");
+            return Problem(statusCode: 500, title: "Logout could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 
@@ -185,7 +192,7 @@ public class AuthController : ControllerBase
             // Identical public result for unknown/ineligible users, cooldowns, and delivery failures.
             _logger.LogWarning("Password reset code request could not be completed.");
         }
-        return Ok(new { message = "If your account is eligible, a password reset code will be sent. Please check your email." });
+        return Ok(new { code = AuthenticationCodes.PasswordResetRequested, message = "If your account is eligible, a password reset code will be sent. Please check your email." });
     }
 
     [HttpPost("verify-password-reset-code")]
@@ -200,13 +207,15 @@ public class AuthController : ControllerBase
         {
             var result = await _authenticationService.VerifyPasswordResetCodeAsync(request);
             return result is null
-                ? Problem(statusCode: 400, title: "Invalid or expired verification code.")
+                ? Problem(statusCode: 400, title: "Invalid or expired verification code.",
+                    extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidResetCode })
                 : Ok(result);
         }
         catch (Exception)
         {
             _logger.LogWarning("Password reset code verification could not be completed.");
-            return Problem(statusCode: 500, title: "Verification could not be completed. Please try again later.");
+            return Problem(statusCode: 500, title: "Verification could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 
@@ -225,14 +234,16 @@ public class AuthController : ControllerBase
             {
                 foreach (var error in result.Errors)
                     ModelState.AddModelError("PasswordReset", error);
-                return ValidationProblem(ModelState);
+                return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
+                { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
             }
-            return Ok(new { message = "Your password has been reset. You can now sign in." });
+            return Ok(new { code = AuthenticationCodes.PasswordResetCompleted, message = "Your password has been reset. You can now sign in." });
         }
         catch (Exception)
         {
             _logger.LogWarning("Password reset could not be completed.");
-            return Problem(statusCode: 500, title: "Password reset could not be completed. Please try again later.");
+            return Problem(statusCode: 500, title: "Password reset could not be completed. Please try again later.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
         }
     }
 

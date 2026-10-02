@@ -114,7 +114,8 @@ def main():
     request = {"fullName": "Session Test Student", "email": email, "password": password,
                "confirmPassword": password, "role": "Admin"}
     student = expect("Register regression", call("/api/auth/register", request), 201)[1]
-    assert set(student) == {"id", "fullName", "email", "message"}
+    assert set(student) == {"id", "fullName", "email", "message", "confirmationEmailSent"}
+    assert student["confirmationEmailSent"] is True
     expect("Duplicate registration", call("/api/auth/register", request), 400)
     mismatch = dict(request, email="mismatch-" + email, confirmPassword="Different1!")
     expect("Register password mismatch", call("/api/auth/register", mismatch), 400)
@@ -141,6 +142,7 @@ def main():
 
     wrong = expect("Wrong password", call("/api/auth/login", {"email": email, "password": "Wrong1!"}), 401)
     unknown = expect("Unknown email", call("/api/auth/login", {"email": "unknown-" + email, "password": password}), 401)
+    assert wrong[1]["code"] == unknown[1]["code"] == "INVALID_CREDENTIALS"
     assert wrong[1]["title"] == unknown[1]["title"] == "Invalid email or password."
     expect("Invalid login model", call("/api/auth/login", {"email": "invalid"}), 400)
 
