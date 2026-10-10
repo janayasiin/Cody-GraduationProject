@@ -29,29 +29,19 @@ public class AuthController : ControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<ActionResult<RegisterResponse>> Register(RegisterRequest request)
     {
-        try
+        var result = await _authenticationService.RegisterAsync(request);
+        if (result.User is null)
         {
-            var result = await _authenticationService.RegisterAsync(request);
-            if (result.User is null)
+            foreach (var error in result.Errors)
             {
-                foreach (var error in result.Errors)
-                {
-                    ModelState.AddModelError("Registration", error);
-                }
-
-                return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
-                { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
+                ModelState.AddModelError("Registration", error);
             }
 
-            return StatusCode(StatusCodes.Status201Created, result.User);
+            return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
+            { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
         }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "User registration failed.");
-            return Problem(statusCode: StatusCodes.Status500InternalServerError,
-                title: "Registration could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+
+        return StatusCode(StatusCodes.Status201Created, result.User);
     }
 
     [HttpGet("csrf")]
@@ -73,23 +63,14 @@ public class AuthController : ControllerBase
         [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
-        try
-        {
-            var result = await _authenticationService.LoginAsync(request);
-            var session = result.Session;
-            if (session is null)
-                return Problem(statusCode: 401, title: result.Error ?? "Invalid email or password.",
-                    extensions: new Dictionary<string, object?> { ["code"] = result.Code ?? AuthenticationCodes.InvalidCredentials });
+        var result = await _authenticationService.LoginAsync(request);
+        var session = result.Session;
+        if (session is null)
+            return Problem(statusCode: 401, title: result.Error ?? "Invalid email or password.",
+                extensions: new Dictionary<string, object?> { ["code"] = result.Code ?? AuthenticationCodes.InvalidCredentials });
 
-            SetRefreshCookie(session);
-            return Ok(session.Response);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Login failed.");
-            return Problem(statusCode: 500, title: "Login could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+        SetRefreshCookie(session);
+        return Ok(session.Response);
     }
 
     [HttpGet("confirm-email")]
@@ -128,28 +109,19 @@ public class AuthController : ControllerBase
         [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
-        try
-        {
-            var rawToken = Request.Cookies[RefreshCookieName];
-            var session = string.IsNullOrWhiteSpace(rawToken) ? null : await _authenticationService.RefreshAsync(rawToken);
-            if (session is null)
-                return Problem(statusCode: 401, title: "Invalid or expired session. Please log in again.",
-                    extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidSession });
+        var rawToken = Request.Cookies[RefreshCookieName];
+        var session = string.IsNullOrWhiteSpace(rawToken) ? null : await _authenticationService.RefreshAsync(rawToken);
+        if (session is null)
+            return Problem(statusCode: 401, title: "Invalid or expired session. Please log in again.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidSession });
 
-            SetRefreshCookie(session);
-            return Ok(new RefreshTokenResponse
-            {
-                AccessToken = session.Response.AccessToken,
-                ExpiresAt = session.Response.ExpiresAt,
-                User = session.Response.User
-            });
-        }
-        catch (Exception exception)
+        SetRefreshCookie(session);
+        return Ok(new RefreshTokenResponse
         {
-            _logger.LogError(exception, "Session refresh failed.");
-            return Problem(statusCode: 500, title: "Session refresh could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+            AccessToken = session.Response.AccessToken,
+            ExpiresAt = session.Response.ExpiresAt,
+            User = session.Response.User
+        });
     }
 
     [HttpPost("logout")]
@@ -160,18 +132,9 @@ public class AuthController : ControllerBase
         [FromHeader(Name = "X-CSRF-TOKEN")] string? csrfToken = null)
     {
         Response.Headers.CacheControl = "no-store";
-        try
-        {
-            await _authenticationService.LogoutAsync(Request.Cookies[RefreshCookieName]);
-            Response.Cookies.Delete(RefreshCookieName, RefreshCookieOptions());
-            return NoContent();
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Logout failed.");
-            return Problem(statusCode: 500, title: "Logout could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+        await _authenticationService.LogoutAsync(Request.Cookies[RefreshCookieName]);
+        Response.Cookies.Delete(RefreshCookieName, RefreshCookieOptions());
+        return NoContent();
     }
 
     [HttpPost("forgot-password")]
@@ -203,20 +166,11 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> VerifyPasswordResetCode(VerifyPasswordResetCodeRequest request)
     {
         Response.Headers.CacheControl = "no-store";
-        try
-        {
-            var result = await _authenticationService.VerifyPasswordResetCodeAsync(request);
-            return result is null
-                ? Problem(statusCode: 400, title: "Invalid or expired verification code.",
-                    extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidResetCode })
-                : Ok(result);
-        }
-        catch (Exception)
-        {
-            _logger.LogWarning("Password reset code verification could not be completed.");
-            return Problem(statusCode: 500, title: "Verification could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+        var result = await _authenticationService.VerifyPasswordResetCodeAsync(request);
+        return result is null
+            ? Problem(statusCode: 400, title: "Invalid or expired verification code.",
+                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.InvalidResetCode })
+            : Ok(result);
     }
 
     [HttpPost("reset-password")]
@@ -227,24 +181,15 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ResetPassword(ResetPasswordRequest request)
     {
         Response.Headers.CacheControl = "no-store";
-        try
+        var result = await _authenticationService.ResetPasswordAsync(request);
+        if (!result.Succeeded)
         {
-            var result = await _authenticationService.ResetPasswordAsync(request);
-            if (!result.Succeeded)
-            {
-                foreach (var error in result.Errors)
-                    ModelState.AddModelError("PasswordReset", error);
-                return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
-                { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
-            }
-            return Ok(new { code = AuthenticationCodes.PasswordResetCompleted, message = "Your password has been reset. You can now sign in." });
+            foreach (var error in result.Errors)
+                ModelState.AddModelError("PasswordReset", error);
+            return ValidationProblem(modelStateDictionary: ModelState, extensions: new Dictionary<string, object?>
+            { ["code"] = AuthenticationCodes.ValidationFailed, ["errorCodes"] = result.ErrorCodes });
         }
-        catch (Exception)
-        {
-            _logger.LogWarning("Password reset could not be completed.");
-            return Problem(statusCode: 500, title: "Password reset could not be completed. Please try again later.",
-                extensions: new Dictionary<string, object?> { ["code"] = AuthenticationCodes.OperationFailed });
-        }
+        return Ok(new { code = AuthenticationCodes.PasswordResetCompleted, message = "Your password has been reset. You can now sign in." });
     }
 
     private const string RefreshCookieName = "codyplus_refresh_token";

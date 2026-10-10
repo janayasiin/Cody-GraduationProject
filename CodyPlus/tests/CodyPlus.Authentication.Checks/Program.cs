@@ -36,12 +36,19 @@ builder.Services.Configure<EmailConfirmationOptions>(o => o.PublicBaseUrl = "htt
 var mail = new CapturedEmail();
 builder.Services.AddSingleton<IEmailSender>(mail);
 builder.Services.AddScoped<ITokenService, TokenService>();
-builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
+var failAuthentication = false;
+builder.Services.AddScoped<AuthenticationService>();
+builder.Services.AddScoped<IAuthenticationService>(sp => failAuthentication
+    ? new ThrowingAuthenticationService()
+    : sp.GetRequiredService<AuthenticationService>());
+builder.Services.AddExceptionHandler<CodyPlus.PL.ExceptionHandling.GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 builder.Services.AddPasswordResetRateLimiting();
 builder.Services.AddSpaAntiforgery();
 builder.Services.AddFrontendCors();
 builder.Services.AddControllers().AddAuthenticationResponseCodes().AddApplicationPart(typeof(AuthController).Assembly);
 await using var app = builder.Build();
+app.UseExceptionHandler();
 app.UseRouting();
 app.UseCors(CorsExtensions.FrontendPolicy);
 app.UseRateLimiter();
@@ -306,6 +313,45 @@ try
     var concurrentReset = await Task.WhenAll(Reset(winner.ResetToken, newPassword), Reset(winner.ResetToken, newPassword));
     Check(concurrentReset.Count(result => result.Succeeded) == 1, "concurrent reset succeeds exactly once");
     Check(await InScope(async sp => { var manager = sp.GetRequiredService<UserManager<ApplicationUser>>(); var admin = (await manager.FindByIdAsync(adminId))!; var student = (await manager.FindByIdAsync(userId))!; return admin.PasswordHash == adminHash && admin.EmailConfirmed && await manager.CheckPasswordAsync(admin, password) && await manager.IsInRoleAsync(admin, "Admin") && !await manager.IsInRoleAsync(student, "Admin"); }), "Admin fixture unchanged; student never Admin");
+    failAuthentication = true;
+    handler.CookieContainer.Add(http.BaseAddress, new Cookie("codyplus_refresh_token", "test-only-cookie", "/api/auth") { Secure = true });
+    var unexpectedRequests = new (string Route, object Body)[]
+    {
+        ("register", new RegisterRequest { FullName = "Test", Email = email, Password = password, ConfirmPassword = password }),
+        ("login", new LoginRequest { Email = email, Password = password }),
+        ("refresh", new { }),
+        ("logout", new { }),
+        ("verify-password-reset-code", new VerifyPasswordResetCodeRequest { Email = email, Code = "123456" }),
+        ("reset-password", new ResetPasswordRequest { ResetToken = new string('x', 86), NewPassword = newPassword })
+    };
+    foreach (var (route, body) in unexpectedRequests)
+    {
+        var response = await Post(route, body);
+        await CheckCode(response, HttpStatusCode.InternalServerError, AuthenticationCodes.OperationFailed);
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var text = await response.Content.ReadAsStringAsync();
+        Check(response.Content.Headers.ContentType?.MediaType == "application/problem+json"
+            && json.GetProperty("title").GetString() == "An unexpected error occurred."
+            && json.TryGetProperty("traceId", out _)
+            && !text.Contains("PRIVATE_FAILURE") && !text.Contains("stackTrace")
+            && response.Headers.CacheControl?.NoStore == true,
+            route + " unexpected exception reaches global handler with safe 500 and no-store");
+    }
+    var failedConfirmation = await http.GetAsync("/api/auth/confirm-email?userId=test&token=test");
+    Check(failedConfirmation.StatusCode == HttpStatusCode.BadRequest
+        && failedConfirmation.Content.Headers.ContentType?.MediaType == "text/html"
+        && !((await failedConfirmation.Content.ReadAsStringAsync()).Contains("PRIVATE_FAILURE"))
+        && failedConfirmation.Headers.Contains("Content-Security-Policy"),
+        "confirmation exception retains safe HTML failure page and security headers");
+    foreach (var route in new[] { "forgot-password", "resend-password-reset-code" })
+    {
+        var knownFailure = await Post(route, new { email });
+        var unknownFailure = await Post(route, new { email = "unknown@example.invalid" });
+        Check(knownFailure.StatusCode == HttpStatusCode.OK && unknownFailure.StatusCode == HttpStatusCode.OK
+            && await knownFailure.Content.ReadAsStringAsync() == await unknownFailure.Content.ReadAsStringAsync(),
+            route + " service exceptions retain identical 200 responses");
+    }
+    failAuthentication = false;
     HttpResponseMessage limited = null!;
     for (var i = 0; i < 21; i++) { limited = await Post("forgot-password", new { email = "unknown@example.invalid" }); if ((int)limited.StatusCode == 429) break; }
     Check((int)limited.StatusCode == 429, "reset endpoints per-IP limiter HTTP 429");
@@ -341,4 +387,17 @@ sealed class VerificationDbContext(DbContextOptions<ApplicationDbContext> option
         base.OnModelCreating(builder);
         builder.Entity<RefreshToken>().Property(token => token.ExpiresAt).HasConversion<long>();
     }
+}
+
+// Fault injection exists only in this isolated test host.
+sealed class ThrowingAuthenticationService : IAuthenticationService
+{
+    public Task<RegisterResult> RegisterAsync(RegisterRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task<LoginResult> LoginAsync(LoginRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task<bool> ConfirmEmailAsync(string? userId, string? token) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task<AuthenticationSession?> RefreshAsync(string rawRefreshToken) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task LogoutAsync(string? rawRefreshToken) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task SendPasswordResetCodeAsync(string email) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task<VerifyPasswordResetCodeResponse?> VerifyPasswordResetCodeAsync(VerifyPasswordResetCodeRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task<PasswordResetResult> ResetPasswordAsync(ResetPasswordRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
 }

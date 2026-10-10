@@ -22,6 +22,39 @@ namespace CodyPlus.DAL.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.Activity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StageId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<int>("XpReward")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StageId", "Order")
+                        .IsUnique();
+
+                    b.ToTable("Activities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Activities_Type", "[Type] IN (1, 2, 3, 4, 5)");
+
+                            t.HasCheckConstraint("CK_Activities_XpReward", "[XpReward] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -182,6 +215,25 @@ namespace CodyPlus.DAL.Migrations
                     b.ToTable("RefreshTokens", (string)null);
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.Stage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Order")
+                        .IsUnique();
+
+                    b.ToTable("Stages", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -315,6 +367,17 @@ namespace CodyPlus.DAL.Migrations
                     b.ToTable("UserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.Activity", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.Stage", "Stage")
+                        .WithMany("Activities")
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Stage");
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.PasswordResetChallenge", b =>
                 {
                     b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
@@ -386,6 +449,11 @@ namespace CodyPlus.DAL.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.Stage", b =>
+                {
+                    b.Navigation("Activities");
                 });
 #pragma warning restore 612, 618
         }

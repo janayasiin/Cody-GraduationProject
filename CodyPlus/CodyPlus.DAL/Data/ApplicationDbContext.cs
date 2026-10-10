@@ -9,6 +9,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<PasswordResetChallenge> PasswordResetChallenges => Set<PasswordResetChallenge>();
+    public DbSet<Stage> Stages => Set<Stage>();
+    public DbSet<Activity> Activities => Set<Activity>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -18,6 +20,26 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<Stage>(entity =>
+        {
+            entity.ToTable("Stages");
+            entity.HasKey(stage => stage.Id);
+            entity.HasIndex(stage => stage.Order).IsUnique();
+        });
+
+        builder.Entity<Activity>(entity =>
+        {
+            entity.ToTable("Activities", table =>
+            {
+                table.HasCheckConstraint("CK_Activities_Type", "[Type] IN (1, 2, 3, 4, 5)");
+                table.HasCheckConstraint("CK_Activities_XpReward", "[XpReward] >= 0");
+            });
+            entity.HasKey(activity => activity.Id);
+            entity.HasIndex(activity => new { activity.StageId, activity.Order }).IsUnique();
+            entity.HasOne(activity => activity.Stage).WithMany(stage => stage.Activities)
+                .HasForeignKey(activity => activity.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         builder.Entity<ApplicationUser>().ToTable("Users");
         builder.Entity<IdentityRole>().ToTable("Roles");

@@ -1,4 +1,6 @@
 using CodyPlus.PL.Extensions;
+using CodyPlus.BLL.Mapping;
+using CodyPlus.PL.ExceptionHandling;
 
 namespace CodyPlus.PL
 {
@@ -7,11 +9,15 @@ namespace CodyPlus.PL
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
+            MapsterConfig.RegisterMappings();
 
             // Add services to the container.
+            builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+            builder.Services.AddProblemDetails();
             builder.Services.AddPersistentDataProtection(builder.Environment);
             builder.Services.AddDatabaseServices(builder.Configuration);
             builder.Services.AddIdentityServices();
+            builder.Services.AddRepositories();
             builder.Services.AddApplicationServices(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
             builder.Services.AddJwtAuthentication(builder.Configuration);
@@ -23,8 +29,15 @@ namespace CodyPlus.PL
 
             var app = builder.Build();
             await app.SeedIdentityAsync();
+            await app.SeedStagesAsync();
 
             // Configure the HTTP request pipeline.
+            app.UseExceptionHandler(new ExceptionHandlerOptions
+            {
+                // Keep Development diagnostic events; the handler logs in every environment.
+                SuppressDiagnosticsCallback = _ => !app.Environment.IsDevelopment()
+            });
+
             // Temporarily available in Production for API integration testing.
             app.MapOpenApi();
             app.UseSwaggerUI(options =>
