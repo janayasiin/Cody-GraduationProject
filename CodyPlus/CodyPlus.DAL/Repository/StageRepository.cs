@@ -18,6 +18,21 @@ public class StageRepository : GenericRepository<Stage>, IStageRepository
             .OrderBy(stage => stage.Order)
             .ToListAsync(cancellationToken);
 
+    public async Task<List<Stage>> GetWithActivitiesAsync(CancellationToken cancellationToken = default)
+    {
+        var stages = await _context.Stages.AsNoTracking()
+            .Include(stage => stage.Activities.OrderBy(activity => activity.Order))
+            .OrderBy(stage => stage.Order)
+            .ToListAsync(cancellationToken);
+
+        foreach (var stage in stages)
+        {
+            stage.Activities = stage.Activities.OrderBy(activity => activity.Order).ToList();
+        }
+
+        return stages;
+    }
+
     public async Task<Stage?> GetDetailsAsync(int id, CancellationToken cancellationToken = default)
     {
         var stage = await _context.Stages.AsNoTracking()

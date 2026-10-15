@@ -8,6 +8,7 @@ public static class RepositoryExtensions
     {
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
         services.AddScoped<IStageRepository, StageRepository>();
+        services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
         return services;
     }
 }

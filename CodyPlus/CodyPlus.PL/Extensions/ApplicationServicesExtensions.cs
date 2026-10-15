@@ -1,6 +1,7 @@
 using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.BLL.Services.Email;
 using CodyPlus.BLL.Services.Stages;
+using CodyPlus.BLL.Services.StudentProgress;
 
 namespace CodyPlus.PL.Extensions;
 
@@ -11,6 +12,7 @@ public static class ApplicationServicesExtensions
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IStageService, StageService>();
+        services.AddScoped<IStudentProgressService, StudentProgressService>();
         services.AddOptions<EmailConfirmationOptions>()
             .Bind(configuration.GetSection(EmailConfirmationOptions.SectionName))
             .Validate(settings => Uri.TryCreate(settings.PublicBaseUrl, UriKind.Absolute, out var url)

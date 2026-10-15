@@ -11,6 +11,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PasswordResetChallenge> PasswordResetChallenges => Set<PasswordResetChallenge>();
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<Activity> Activities => Set<Activity>();
+    public DbSet<UserActivityProgress> UserActivityProgresses => Set<UserActivityProgress>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -39,6 +40,17 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(activity => new { activity.StageId, activity.Order }).IsUnique();
             entity.HasOne(activity => activity.Stage).WithMany(stage => stage.Activities)
                 .HasForeignKey(activity => activity.StageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserActivityProgress>(entity =>
+        {
+            entity.ToTable("UserActivityProgresses");
+            entity.HasKey(progress => progress.Id);
+            entity.HasIndex(progress => new { progress.UserId, progress.ActivityId }).IsUnique();
+            entity.HasOne(progress => progress.User).WithMany()
+                .HasForeignKey(progress => progress.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(progress => progress.Activity).WithMany()
+                .HasForeignKey(progress => progress.ActivityId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ApplicationUser>().ToTable("Users");
