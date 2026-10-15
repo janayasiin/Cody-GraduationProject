@@ -1,0 +1,9 @@
+using CodyPlus.DAL.DTOs.StudentProgress;
+
+namespace CodyPlus.BLL.Services.StudentProgress;
+
+public interface IStudentProgressService
+{
+    Task<StudentProgressResponse> GetProgressAsync(string userId, CancellationToken cancellationToken = default);
+    Task<LessonCompletionStatus> CompleteLessonAsync(string userId, int activityId, CancellationToken cancellationToken = default);
+}

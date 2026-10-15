@@ -1,0 +1,148 @@
+using CodyPlus.DAL.DTOs.StudentProgress;
+using CodyPlus.DAL.Models;
+using CodyPlus.DAL.Repository;
+using Mapster;
+
+namespace CodyPlus.BLL.Services.StudentProgress;
+
+public class StudentProgressService : IStudentProgressService
+{
+    private readonly IStageRepository _stageRepository;
+    private readonly IUserActivityProgressRepository _userActivityProgressRepository;
+
+    public StudentProgressService(IStageRepository stageRepository,
+        IUserActivityProgressRepository userActivityProgressRepository)
+    {
+        _stageRepository = stageRepository;
+        _userActivityProgressRepository = userActivityProgressRepository;
+    }
+
+    public async Task<StudentProgressResponse> GetProgressAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
+        var stages = await _stageRepository.GetWithActivitiesAsync(cancellationToken);
+        if (stages.Count == 0)
+        {
+            return new StudentProgressResponse();
+        }
+
+        stages = stages.OrderBy(stage => stage.Order).ToList();
+        ValidateCatalog(stages);
+        var orderedActivities = stages.SelectMany(stage => stage.Activities.OrderBy(activity => activity.Order)).ToList();
+        var catalogActivityIds = orderedActivities.Select(activity => activity.Id).ToHashSet();
+        var completions = await _userActivityProgressRepository.GetCompletedActivitiesAsync(userId, cancellationToken);
+        var completedActivityIds = completions.Select(progress => progress.ActivityId)
+            .Where(catalogActivityIds.Contains).ToHashSet();
+        var response = new StudentProgressResponse
+        {
+            CompletedActivitiesCount = completedActivityIds.Count,
+            TotalXp = orderedActivities.Where(activity => completedActivityIds.Contains(activity.Id))
+                .Sum(activity => activity.XpReward)
+        };
+
+        var allEarlierActivitiesCompleted = true;
+        foreach (var stage in stages)
+        {
+            var stageResponse = new StageProgressResponse { StageId = stage.Id, Order = stage.Order };
+            var activities = stage.Activities.OrderBy(activity => activity.Order).ToList();
+            foreach (var activity in activities)
+            {
+                var activityResponse = activity.Adapt<ActivityProgressResponse>();
+                activityResponse.IsCompleted = completedActivityIds.Contains(activity.Id);
+
+                if (activityResponse.IsCompleted)
+                {
+                    activityResponse.IsUnlocked = true;
+                    stageResponse.CompletedActivitiesCount++;
+                }
+                else
+                {
+                    activityResponse.IsUnlocked = allEarlierActivitiesCompleted;
+                }
+
+                allEarlierActivitiesCompleted = allEarlierActivitiesCompleted && activityResponse.IsCompleted;
+                stageResponse.Activities.Add(activityResponse);
+            }
+
+            if (activities.Count > 0)
+            {
+                stageResponse.ProgressPercentage = Math.Min(100,
+                    stageResponse.CompletedActivitiesCount * 100 / activities.Count);
+            }
+            stageResponse.IsUnlocked = stageResponse.Activities.Any(activity => activity.IsUnlocked);
+            response.Stages.Add(stageResponse);
+        }
+
+        return response;
+    }
+
+    public async Task<LessonCompletionStatus> CompleteLessonAsync(string userId, int activityId, CancellationToken cancellationToken = default)
+    {
+        var progress = await GetProgressAsync(userId, cancellationToken);
+        var activity = progress.Stages.SelectMany(stage => stage.Activities)
+            .SingleOrDefault(activity => activity.ActivityId == activityId);
+        if (activity == null)
+        {
+            return LessonCompletionStatus.ActivityNotFound;
+        }
+        if (activity.Type != ActivityType.Lesson)
+        {
+            return LessonCompletionStatus.NotLesson;
+        }
+        if (activity.IsCompleted)
+        {
+            return LessonCompletionStatus.AlreadyCompleted;
+        }
+        if (!activity.IsUnlocked)
+        {
+            return LessonCompletionStatus.Locked;
+        }
+
+        var created = await _userActivityProgressRepository.TryCreateAsync(new UserActivityProgress
+        {
+            UserId = userId,
+            ActivityId = activityId,
+            CompletedAt = DateTimeOffset.UtcNow
+        }, cancellationToken);
+        if (!created)
+        {
+            return LessonCompletionStatus.AlreadyCompleted;
+        }
+
+        return LessonCompletionStatus.Completed;
+    }
+
+    private static void ValidateCatalog(List<Stage> stages)
+    {
+        ActivityType[] expectedTypes =
+        [ActivityType.Lesson, ActivityType.Puzzle, ActivityType.Game, ActivityType.CodingChallenge, ActivityType.Quiz];
+        const string error = "The learning activity catalog is incomplete or incorrectly configured.";
+
+        if (stages.Count != 5 || stages.Select(stage => stage.Id).Distinct().Count() != 5
+            || !stages.Select(stage => stage.Order).SequenceEqual(Enumerable.Range(1, 5)))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var activityIds = new HashSet<int>();
+        foreach (var stage in stages)
+        {
+            var activities = stage.Activities.OrderBy(activity => activity.Order).ToList();
+            if (activities.Count != 5)
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            for (var index = 0; index < activities.Count; index++)
+            {
+                var activity = activities[index];
+                if (activity.Order != index + 1 || activity.Type != expectedTypes[index]
+                    || activity.StageId != stage.Id || activity.XpReward < 0 || !activityIds.Add(activity.Id))
+                {
+                    throw new InvalidOperationException(error);
+                }
+            }
+        }
+    }
+}

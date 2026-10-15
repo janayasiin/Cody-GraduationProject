@@ -17,6 +17,13 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+await StudentProgressChecks.RunAsync();
+await StudentProgressApiChecks.RunAsync();
+if (args.Contains("--lesson-sql-checks"))
+{
+    await LessonCompletionChecks.RunAsync();
+}
+
 // Isolated HTTP + real Identity/relational EF checks. No production settings, Gmail, or real accounts.
 var path = Path.Combine(Path.GetTempPath(), $"CodyPlus-reset-{Guid.NewGuid():N}.db");
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
