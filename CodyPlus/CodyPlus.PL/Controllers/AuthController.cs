@@ -6,6 +6,7 @@ using CodyPlus.PL.Pages;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using CodyPlus.PL.Filters;
+using CodyPlus.PL.Extensions;
 
 namespace CodyPlus.PL.Controllers;
 
@@ -24,6 +25,8 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [EnableRateLimiting(AuthenticationRateLimitExtensions.RegisterPolicy)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType<RegisterResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
@@ -54,6 +57,8 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(AuthenticationRateLimitExtensions.LoginPolicy)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     [ServiceFilter(typeof(CsrfValidationFilter))]
     [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
