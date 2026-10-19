@@ -113,6 +113,42 @@ public class StudentProgressService : IStudentProgressService
         return LessonCompletionStatus.Completed;
     }
 
+    public async Task<PuzzleCompletionStatus> CompletePuzzleAsync(string userId, int activityId, CancellationToken cancellationToken = default)
+    {
+        var progress = await GetProgressAsync(userId, cancellationToken);
+        var activity = progress.Stages.SelectMany(stage => stage.Activities)
+            .SingleOrDefault(activity => activity.ActivityId == activityId);
+        if (activity == null)
+        {
+            return PuzzleCompletionStatus.ActivityNotFound;
+        }
+        if (activity.Type != ActivityType.Puzzle)
+        {
+            return PuzzleCompletionStatus.NotPuzzle;
+        }
+        if (activity.IsCompleted)
+        {
+            return PuzzleCompletionStatus.AlreadyCompleted;
+        }
+        if (!activity.IsUnlocked)
+        {
+            return PuzzleCompletionStatus.Locked;
+        }
+
+        var created = await _userActivityProgressRepository.TryCreateAsync(new UserActivityProgress
+        {
+            UserId = userId,
+            ActivityId = activityId,
+            CompletedAt = DateTimeOffset.UtcNow
+        }, cancellationToken);
+        if (!created)
+        {
+            return PuzzleCompletionStatus.AlreadyCompleted;
+        }
+
+        return PuzzleCompletionStatus.Completed;
+    }
+
     private static void ValidateCatalog(List<Stage> stages)
     {
         ActivityType[] expectedTypes =

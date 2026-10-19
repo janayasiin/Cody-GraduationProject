@@ -7,6 +7,9 @@ namespace CodyPlus.DAL.Data;
 
 public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
+    public DbSet<PuzzleQuestion> PuzzleQuestions => Set<PuzzleQuestion>();
+    public DbSet<PuzzleCodeBlock> PuzzleCodeBlocks => Set<PuzzleCodeBlock>();
+    public DbSet<UserPuzzleQuestionProgress> UserPuzzleQuestionProgresses => Set<UserPuzzleQuestionProgress>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<PasswordResetChallenge> PasswordResetChallenges => Set<PasswordResetChallenge>();
     public DbSet<Stage> Stages => Set<Stage>();
@@ -21,6 +24,37 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<PuzzleQuestion>(entity =>
+        {
+            entity.ToTable("PuzzleQuestions");
+            entity.Property(question => question.SourceId).HasMaxLength(100).IsRequired();
+            entity.Property(question => question.Title).HasMaxLength(500).IsRequired();
+            entity.HasIndex(question => new { question.ActivityId, question.Order }).IsUnique();
+            entity.HasIndex(question => new { question.ActivityId, question.SourceId }).IsUnique();
+            entity.HasOne(question => question.Activity).WithMany()
+                .HasForeignKey(question => question.ActivityId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<PuzzleCodeBlock>(entity =>
+        {
+            entity.ToTable("PuzzleCodeBlocks");
+            entity.Property(block => block.Id).ValueGeneratedNever();
+            entity.Property(block => block.SourceId).HasMaxLength(100).IsRequired();
+            entity.Property(block => block.Code).HasMaxLength(10000).IsRequired();
+            entity.HasIndex(block => new { block.PuzzleQuestionId, block.CorrectOrder }).IsUnique();
+            entity.HasIndex(block => new { block.PuzzleQuestionId, block.SourceId }).IsUnique();
+            entity.HasOne(block => block.PuzzleQuestion).WithMany(question => question.Blocks)
+                .HasForeignKey(block => block.PuzzleQuestionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<UserPuzzleQuestionProgress>(entity =>
+        {
+            entity.ToTable("UserPuzzleQuestionProgresses");
+            entity.HasIndex(progress => new { progress.UserId, progress.PuzzleQuestionId }).IsUnique();
+            entity.HasOne(progress => progress.User).WithMany()
+                .HasForeignKey(progress => progress.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(progress => progress.PuzzleQuestion).WithMany()
+                .HasForeignKey(progress => progress.PuzzleQuestionId).OnDelete(DeleteBehavior.Restrict);
+        });
 
         builder.Entity<Stage>(entity =>
         {

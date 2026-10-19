@@ -19,9 +19,15 @@ using Microsoft.EntityFrameworkCore;
 
 await StudentProgressChecks.RunAsync();
 await StudentProgressApiChecks.RunAsync();
+await PuzzleImportCommandChecks.RunAsync();
 if (args.Contains("--lesson-sql-checks"))
 {
     await LessonCompletionChecks.RunAsync();
+}
+if (args.Contains("--puzzle-sql-checks"))
+{
+    await PuzzleChecks.RunAsync();
+    await PuzzleCompletionChecks.RunAsync();
 }
 
 // Isolated HTTP + real Identity/relational EF checks. No production settings, Gmail, or real accounts.

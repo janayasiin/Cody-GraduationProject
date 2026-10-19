@@ -175,6 +175,73 @@ namespace CodyPlus.DAL.Migrations
                     b.ToTable("PasswordResetChallenges", (string)null);
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleCodeBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("CorrectOrder")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PuzzleQuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PuzzleQuestionId", "CorrectOrder")
+                        .IsUnique();
+
+                    b.HasIndex("PuzzleQuestionId", "SourceId")
+                        .IsUnique();
+
+                    b.ToTable("PuzzleCodeBlocks", (string)null);
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleQuestion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId", "Order")
+                        .IsUnique();
+
+                    b.HasIndex("ActivityId", "SourceId")
+                        .IsUnique();
+
+                    b.ToTable("PuzzleQuestions", (string)null);
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -260,6 +327,34 @@ namespace CodyPlus.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("UserActivityProgresses", (string)null);
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserPuzzleQuestionProgress", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("PuzzleQuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("SolvedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PuzzleQuestionId");
+
+                    b.HasIndex("UserId", "PuzzleQuestionId")
+                        .IsUnique();
+
+                    b.ToTable("UserPuzzleQuestionProgresses", (string)null);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -417,6 +512,28 @@ namespace CodyPlus.DAL.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleCodeBlock", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.PuzzleQuestion", "PuzzleQuestion")
+                        .WithMany("Blocks")
+                        .HasForeignKey("PuzzleQuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PuzzleQuestion");
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleQuestion", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.Activity", "Activity")
+                        .WithMany()
+                        .HasForeignKey("ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.RefreshToken", b =>
                 {
                     b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
@@ -443,6 +560,25 @@ namespace CodyPlus.DAL.Migrations
                         .IsRequired();
 
                     b.Navigation("Activity");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserPuzzleQuestionProgress", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.PuzzleQuestion", "PuzzleQuestion")
+                        .WithMany()
+                        .HasForeignKey("PuzzleQuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PuzzleQuestion");
 
                     b.Navigation("User");
                 });
@@ -496,6 +632,11 @@ namespace CodyPlus.DAL.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleQuestion", b =>
+                {
+                    b.Navigation("Blocks");
                 });
 
             modelBuilder.Entity("CodyPlus.DAL.Models.Stage", b =>
