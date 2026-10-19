@@ -21,11 +21,12 @@ public partial class AuthenticationService : IAuthenticationService
     private readonly IEmailSender _emailSender;
     private readonly EmailConfirmationOptions _emailConfirmationOptions;
     private readonly ILogger<AuthenticationService> _logger;
+    private readonly ConfirmationEmailResendCooldown _confirmationEmailResendCooldown;
 
     public AuthenticationService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext,
         ITokenService tokenService, IOptions<JwtOptions> jwtOptions,
         IEmailSender emailSender, IOptions<EmailConfirmationOptions> emailConfirmationOptions,
-        ILogger<AuthenticationService> logger)
+        ILogger<AuthenticationService> logger, ConfirmationEmailResendCooldown confirmationEmailResendCooldown)
     {
         _userManager = userManager;
         _dbContext = dbContext;
@@ -34,6 +35,7 @@ public partial class AuthenticationService : IAuthenticationService
         _emailSender = emailSender;
         _emailConfirmationOptions = emailConfirmationOptions.Value;
         _logger = logger;
+        _confirmationEmailResendCooldown = confirmationEmailResendCooldown;
     }
 
     public async Task<RegisterResult> RegisterAsync(RegisterRequest request)
@@ -128,6 +130,23 @@ public partial class AuthenticationService : IAuthenticationService
 
         var result = await _userManager.ConfirmEmailAsync(user, decodedToken);
         return result.Succeeded;
+    }
+
+    public async Task ResendConfirmationEmailAsync(string email)
+    {
+        var normalizedEmail = _userManager.NormalizeEmail(email);
+        if (!_confirmationEmailResendCooldown.TryAcquire(normalizedEmail))
+        {
+            return;
+        }
+
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user == null || await _userManager.IsEmailConfirmedAsync(user))
+        {
+            return;
+        }
+
+        await SendConfirmationEmailAsync(user);
     }
 
     private async Task<bool> SendConfirmationEmailAsync(ApplicationUser user)

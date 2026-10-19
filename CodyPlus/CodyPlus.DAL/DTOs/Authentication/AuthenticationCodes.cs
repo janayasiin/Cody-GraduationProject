@@ -17,6 +17,7 @@ public static class AuthenticationCodes
     public const string InvalidSession = "INVALID_SESSION";
     public const string InvalidCsrfToken = "INVALID_CSRF_TOKEN";
     public const string PasswordResetRequested = "PASSWORD_RESET_REQUESTED";
+    public const string ConfirmationEmailRequested = "CONFIRMATION_EMAIL_REQUESTED";
     public const string InvalidResetCode = "INVALID_RESET_CODE";
     public const string InvalidResetAuthorization = "INVALID_RESET_AUTHORIZATION";
     public const string PasswordResetCompleted = "PASSWORD_RESET_COMPLETED";

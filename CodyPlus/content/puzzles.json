@@ -1,0 +1,17 @@
+[
+  {
+    "id": 1,
+    "stage": "basics",
+    "type": "ordering",
+    "title": "رتّب الكود الصحيح",
+    "blocks": [
+      { "id": "1", "code": "}" },
+      { "id": "2", "code": "#include <iostream>" },
+      { "id": "3", "code": "cout << \"مرحبًا يا عالم!\" << endl;" },
+      { "id": "4", "code": "int main() {" },
+      { "id": "5", "code": "using namespace std;" },
+      { "id": "6", "code": "return 0;" }
+    ],
+    "correctOrder": ["2", "5", "4", "3", "6", "1"]
+  }
+]

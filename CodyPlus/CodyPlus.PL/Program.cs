@@ -1,6 +1,7 @@
 using CodyPlus.PL.Extensions;
 using CodyPlus.BLL.Mapping;
 using CodyPlus.PL.ExceptionHandling;
+using CodyPlus.PL.Commands;
 
 namespace CodyPlus.PL
 {
@@ -9,6 +10,10 @@ namespace CodyPlus.PL
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
+            if (await PuzzleImportCommand.TryRunAsync(builder, args))
+            {
+                return;
+            }
             MapsterConfig.RegisterMappings();
 
             // Add services to the container.
@@ -20,6 +25,8 @@ namespace CodyPlus.PL
             builder.Services.AddRepositories();
             builder.Services.AddApplicationServices(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
+            builder.Services.AddEmailConfirmationRateLimiting();
+            builder.Services.AddPuzzleRateLimiting();
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddFrontendCors();
             builder.Services.AddSpaAntiforgery();
