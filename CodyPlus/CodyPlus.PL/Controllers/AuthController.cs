@@ -73,6 +73,31 @@ public class AuthController : ControllerBase
         return Ok(session.Response);
     }
 
+    [HttpPost("resend-confirmation-email")]
+    [EnableRateLimiting("email-confirmation-resend")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
+    public async Task<IActionResult> ResendConfirmationEmail(ResendConfirmationEmailRequest request)
+    {
+        Response.Headers.CacheControl = "no-store";
+        try
+        {
+            await _authenticationService.ResendConfirmationEmailAsync(request.Email);
+        }
+        catch (Exception)
+        {
+            // Preserve the same public result without logging recipient, token, or SMTP details.
+            _logger.LogWarning("Confirmation email request could not be completed.");
+        }
+
+        return Ok(new
+        {
+            code = AuthenticationCodes.ConfirmationEmailRequested,
+            message = "If your account needs email verification, a confirmation email will be sent. Please check your email."
+        });
+    }
+
     [HttpGet("confirm-email")]
     [Produces("text/html")]
     [ProducesResponseType(StatusCodes.Status200OK)]

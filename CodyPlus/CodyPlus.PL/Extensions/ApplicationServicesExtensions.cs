@@ -10,6 +10,7 @@ public static class ApplicationServicesExtensions
     public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IAuthenticationService, AuthenticationService>();
+        services.AddSingleton<ConfirmationEmailResendCooldown>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IStageService, StageService>();
         services.AddScoped<IStudentProgressService, StudentProgressService>();

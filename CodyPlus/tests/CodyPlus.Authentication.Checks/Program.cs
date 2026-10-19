@@ -45,12 +45,14 @@ builder.Services.AddSingleton<IEmailSender>(mail);
 builder.Services.AddScoped<ITokenService, TokenService>();
 var failAuthentication = false;
 builder.Services.AddScoped<AuthenticationService>();
+builder.Services.AddSingleton<ConfirmationEmailResendCooldown>();
 builder.Services.AddScoped<IAuthenticationService>(sp => failAuthentication
     ? new ThrowingAuthenticationService()
     : sp.GetRequiredService<AuthenticationService>());
 builder.Services.AddExceptionHandler<CodyPlus.PL.ExceptionHandling.GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 builder.Services.AddPasswordResetRateLimiting();
+builder.Services.AddEmailConfirmationRateLimiting();
 builder.Services.AddSpaAntiforgery();
 builder.Services.AddFrontendCors();
 builder.Services.AddControllers().AddAuthenticationResponseCodes().AddApplicationPart(typeof(AuthController).Assembly);
@@ -148,6 +150,7 @@ try
         else
             Check(!response.Headers.Contains("Access-Control-Allow-Credentials"), "unrelated preflight has no credentials permission");
     }
+    await ResendConfirmationChecks.RunAsync(http, mail, app.Services);
     var registration = await Post("register", new RegisterRequest { Email = email, FullName = "Student <script>", Password = password, ConfirmPassword = password });
     Check(registration.StatusCode == HttpStatusCode.Created, "Register HTTP 201");
     var registered = (await registration.Content.ReadFromJsonAsync<RegisterResponse>())!;
@@ -402,6 +405,7 @@ sealed class ThrowingAuthenticationService : IAuthenticationService
     public Task<RegisterResult> RegisterAsync(RegisterRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
     public Task<LoginResult> LoginAsync(LoginRequest request) => throw new InvalidOperationException("PRIVATE_FAILURE");
     public Task<bool> ConfirmEmailAsync(string? userId, string? token) => throw new InvalidOperationException("PRIVATE_FAILURE");
+    public Task ResendConfirmationEmailAsync(string email) => throw new InvalidOperationException("PRIVATE_FAILURE");
     public Task<AuthenticationSession?> RefreshAsync(string rawRefreshToken) => throw new InvalidOperationException("PRIVATE_FAILURE");
     public Task LogoutAsync(string? rawRefreshToken) => throw new InvalidOperationException("PRIVATE_FAILURE");
     public Task SendPasswordResetCodeAsync(string email) => throw new InvalidOperationException("PRIVATE_FAILURE");

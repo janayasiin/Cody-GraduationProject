@@ -20,6 +20,7 @@ namespace CodyPlus.PL
             builder.Services.AddRepositories();
             builder.Services.AddApplicationServices(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
+            builder.Services.AddEmailConfirmationRateLimiting();
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddFrontendCors();
             builder.Services.AddSpaAntiforgery();
