@@ -92,9 +92,19 @@ public partial class AuthenticationService : IAuthenticationService
     public async Task<LoginResult> LoginAsync(LoginRequest request)
     {
         var user = await _userManager.FindByEmailAsync(request.Email);
-        if (user is null || await _userManager.IsLockedOutAsync(user)
-            || !await _userManager.CheckPasswordAsync(user, request.Password))
+        if (user is null || await _userManager.IsLockedOutAsync(user))
         {
+            return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
+        }
+
+        if (!await _userManager.CheckPasswordAsync(user, request.Password))
+        {
+            // Identity persists the count and sets LockoutEnd when the threshold is reached.
+            // A failed update (including a concurrency conflict) must never issue a session.
+            if (await _userManager.GetLockoutEnabledAsync(user))
+            {
+                await _userManager.AccessFailedAsync(user);
+            }
             return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
         }
 
@@ -103,9 +113,31 @@ public partial class AuthenticationService : IAuthenticationService
             return new() { Error = "Please verify your email before signing in.", Code = AuthenticationCodes.EmailNotVerified };
 
         var session = await CreateSessionAsync(user);
-        _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
-        await _dbContext.SaveChangesAsync();
-        return new() { Session = session };
+        // Identity shares this context: session persistence and counter reset commit together.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        try
+        {
+            _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
+            await _dbContext.SaveChangesAsync();
+            if (await _userManager.GetLockoutEnabledAsync(user))
+            {
+                var resetResult = await _userManager.ResetAccessFailedCountAsync(user);
+                if (!resetResult.Succeeded)
+                {
+                    await transaction.RollbackAsync();
+                    _dbContext.ChangeTracker.Clear();
+                    return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
+                }
+            }
+            await transaction.CommitAsync();
+            return new() { Session = session };
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            _dbContext.ChangeTracker.Clear();
+            throw;
+        }
     }
 
     public async Task<bool> ConfirmEmailAsync(string? userId, string? token)

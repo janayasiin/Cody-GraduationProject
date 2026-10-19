@@ -24,6 +24,7 @@ namespace CodyPlus.PL
             builder.Services.AddIdentityServices();
             builder.Services.AddRepositories();
             builder.Services.AddApplicationServices(builder.Configuration);
+            builder.Services.AddAuthenticationRateLimiting(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
             builder.Services.AddEmailConfirmationRateLimiting();
             builder.Services.AddPuzzleRateLimiting();

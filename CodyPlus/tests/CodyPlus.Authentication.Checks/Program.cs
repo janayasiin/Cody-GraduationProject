@@ -59,6 +59,13 @@ builder.Services.AddExceptionHandler<CodyPlus.PL.ExceptionHandling.GlobalExcepti
 builder.Services.AddProblemDetails();
 builder.Services.AddPasswordResetRateLimiting();
 builder.Services.AddEmailConfirmationRateLimiting();
+// Dedicated security checks exercise the real quotas; this broad contract suite
+// intentionally sends many requests from one loopback client.
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddPolicy(AuthenticationRateLimitExtensions.LoginPolicy, _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("contracts"));
+    options.AddPolicy(AuthenticationRateLimitExtensions.RegisterPolicy, _ => System.Threading.RateLimiting.RateLimitPartition.GetNoLimiter("contracts"));
+});
 builder.Services.AddSpaAntiforgery();
 builder.Services.AddFrontendCors();
 builder.Services.AddControllers().AddAuthenticationResponseCodes().AddApplicationPart(typeof(AuthController).Assembly);
@@ -106,6 +113,8 @@ try
         await manager.AddToRoleAsync(admin, "Admin"); adminId = admin.Id; adminHash = admin.PasswordHash!;
         return true;
     });
+    await AuthenticationSecurityChecks.CheckLockoutAsync(app.Services);
+    await AuthenticationSecurityChecks.CheckRateLimitsAsync(certificate);
     await app.StartAsync();
     using var handler = new HttpClientHandler
     {
