@@ -29,6 +29,10 @@ if (args.Contains("--puzzle-sql-checks"))
     await PuzzleChecks.RunAsync();
     await PuzzleCompletionChecks.RunAsync();
 }
+if (args.Contains("--game-sql-checks"))
+{
+    await GameCompletionChecks.RunAsync();
+}
 
 // Isolated HTTP + real Identity/relational EF checks. No production settings, Gmail, or real accounts.
 var path = Path.Combine(Path.GetTempPath(), $"CodyPlus-reset-{Guid.NewGuid():N}.db");
