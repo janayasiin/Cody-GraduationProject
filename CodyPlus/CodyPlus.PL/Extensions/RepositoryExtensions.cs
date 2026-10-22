@@ -10,6 +10,7 @@ public static class RepositoryExtensions
         services.AddScoped<IStageRepository, StageRepository>();
         services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
         services.AddScoped<IPuzzleRepository, PuzzleRepository>();
+        services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
         return services;
     }
 }

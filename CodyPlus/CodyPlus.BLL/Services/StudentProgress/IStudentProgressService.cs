@@ -8,4 +8,5 @@ public interface IStudentProgressService
     Task<PuzzleCompletionStatus> CompletePuzzleAsync(string userId, int activityId, CancellationToken cancellationToken = default);
     Task<GameCompletionStatus> CompleteGameAsync(string userId, int activityId, CancellationToken cancellationToken = default);
     Task<LessonCompletionStatus> CompleteLessonAsync(string userId, int activityId, CancellationToken cancellationToken = default);
+    Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId, CancellationToken cancellationToken = default);
 }

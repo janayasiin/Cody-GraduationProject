@@ -17,8 +17,26 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+if (args.Contains("--live-judge0", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeChecks.RunLiveJudge0Async();
+    return;
+}
+if (args.Contains("--live-coding-challenge-evaluate", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeChecks.RunLiveEvaluateAsync();
+    return;
+}
+if (args.Contains("--live-gemini-hint", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeChecks.RunLiveGeminiHintAsync();
+    return;
+}
+
 await StudentProgressChecks.RunAsync();
 await StudentProgressApiChecks.RunAsync();
+await CodingChallengeChecks.RunAsync();
+await CodingChallengeApiChecks.RunAsync();
 await PuzzleImportCommandChecks.RunAsync();
 if (args.Contains("--lesson-sql-checks"))
 {
@@ -32,6 +50,10 @@ if (args.Contains("--puzzle-sql-checks"))
 if (args.Contains("--game-sql-checks"))
 {
     await GameCompletionChecks.RunAsync();
+}
+if (args.Contains("--coding-challenge-sql-checks"))
+{
+    await CodingChallengeSqlChecks.RunAsync();
 }
 
 // Isolated HTTP + real Identity/relational EF checks. No production settings, Gmail, or real accounts.

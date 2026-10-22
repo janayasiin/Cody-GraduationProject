@@ -278,6 +278,8 @@ internal static class StudentProgressApiChecks
 
         public List<(string UserId, int ActivityId)> GameCompletionCalls { get; } = [];
         public GameCompletionStatus NextGameCompletionStatus { get; set; } = GameCompletionStatus.Completed;
+        public Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId,
+            CancellationToken cancellationToken = default) => Task.FromResult(CodingChallengeCompletionStatus.Completed);
         public List<string> UserIds { get; } = [];
         public CancellationToken LastToken { get; private set; }
 

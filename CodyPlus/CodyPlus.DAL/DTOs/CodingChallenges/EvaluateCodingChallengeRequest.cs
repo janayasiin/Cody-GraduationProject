@@ -1,0 +1,10 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace CodyPlus.DAL.DTOs.CodingChallenges;
+
+public class EvaluateCodingChallengeRequest
+{
+    [Required]
+    [StringLength(20000, MinimumLength = 1)]
+    public string SourceCode { get; set; } = string.Empty;
+}

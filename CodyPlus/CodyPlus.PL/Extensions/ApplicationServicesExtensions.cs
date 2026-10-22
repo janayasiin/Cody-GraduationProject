@@ -3,6 +3,7 @@ using CodyPlus.BLL.Services.Email;
 using CodyPlus.BLL.Services.Stages;
 using CodyPlus.BLL.Services.StudentProgress;
 using CodyPlus.BLL.Services.Puzzles;
+using CodyPlus.BLL.Services.CodingChallenges;
 
 namespace CodyPlus.PL.Extensions;
 
@@ -17,6 +18,8 @@ public static class ApplicationServicesExtensions
         services.AddScoped<IStudentProgressService, StudentProgressService>();
         services.AddScoped<IPuzzleService, PuzzleService>();
         services.AddScoped<PuzzleContentImporter>();
+        services.AddScoped<ICodingChallengeService, CodingChallengeService>();
+        services.AddScoped<CodingChallengeContentImporter>();
         services.AddOptions<EmailConfirmationOptions>()
             .Bind(configuration.GetSection(EmailConfirmationOptions.SectionName))
             .Validate(settings => Uri.TryCreate(settings.PublicBaseUrl, UriKind.Absolute, out var url)

@@ -185,6 +185,46 @@ public class StudentProgressService : IStudentProgressService
         return GameCompletionStatus.Completed;
     }
 
+    public async Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId,
+        CancellationToken cancellationToken = default)
+    {
+        var progress = await GetProgressAsync(userId, cancellationToken);
+        var activity = progress.Stages.SelectMany(stage => stage.Activities)
+            .SingleOrDefault(item => item.ActivityId == activityId);
+        if (activity == null)
+        {
+            return CodingChallengeCompletionStatus.ActivityNotFound;
+        }
+        if (activity.Type != ActivityType.CodingChallenge)
+        {
+            return CodingChallengeCompletionStatus.NotCodingChallenge;
+        }
+        if (activity.IsCompleted)
+        {
+            return CodingChallengeCompletionStatus.AlreadyCompleted;
+        }
+        if (!activity.IsUnlocked)
+        {
+            return CodingChallengeCompletionStatus.Locked;
+        }
+        if (activity.XpReward != 25)
+        {
+            throw new InvalidOperationException("The Coding Challenge activity reward is incorrectly configured.");
+        }
+
+        var created = await _userActivityProgressRepository.TryCreateAsync(new UserActivityProgress
+        {
+            UserId = userId,
+            ActivityId = activityId,
+            CompletedAt = DateTimeOffset.UtcNow
+        }, cancellationToken);
+        if (!created)
+        {
+            return CodingChallengeCompletionStatus.AlreadyCompleted;
+        }
+        return CodingChallengeCompletionStatus.Completed;
+    }
+
     private static void ValidateCatalog(List<Stage> stages)
     {
         ActivityType[] expectedTypes =
