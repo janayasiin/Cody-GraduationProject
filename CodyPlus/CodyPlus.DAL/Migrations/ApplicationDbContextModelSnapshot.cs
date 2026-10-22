@@ -124,6 +124,77 @@ namespace CodyPlus.DAL.Migrations
                     b.ToTable("Users", (string)null);
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.CodingChallenge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActivityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProblemStatement")
+                        .IsRequired()
+                        .HasMaxLength(12000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("StarterCode")
+                        .HasMaxLength(20000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActivityId")
+                        .IsUnique();
+
+                    b.ToTable("CodingChallenges", (string)null);
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.CodingChallengeTestCase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CodingChallengeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExpectedOutput")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Input")
+                        .IsRequired()
+                        .HasMaxLength(10000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodingChallengeId", "Order")
+                        .IsUnique();
+
+                    b.ToTable("CodingChallengeTestCases", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CodingChallengeTestCases_Order", "[Order] > 0");
+                        });
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.PasswordResetChallenge", b =>
                 {
                     b.Property<string>("UserId")
@@ -501,6 +572,28 @@ namespace CodyPlus.DAL.Migrations
                     b.Navigation("Stage");
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.CodingChallenge", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.Activity", "Activity")
+                        .WithOne()
+                        .HasForeignKey("CodyPlus.DAL.Models.CodingChallenge", "ActivityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Activity");
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.CodingChallengeTestCase", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.CodingChallenge", "CodingChallenge")
+                        .WithMany("TestCases")
+                        .HasForeignKey("CodingChallengeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CodingChallenge");
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.PasswordResetChallenge", b =>
                 {
                     b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
@@ -632,6 +725,11 @@ namespace CodyPlus.DAL.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.CodingChallenge", b =>
+                {
+                    b.Navigation("TestCases");
                 });
 
             modelBuilder.Entity("CodyPlus.DAL.Models.PuzzleQuestion", b =>

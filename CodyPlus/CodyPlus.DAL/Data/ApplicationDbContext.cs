@@ -15,6 +15,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<UserActivityProgress> UserActivityProgresses => Set<UserActivityProgress>();
+    public DbSet<CodingChallenge> CodingChallenges => Set<CodingChallenge>();
+    public DbSet<CodingChallengeTestCase> CodingChallengeTestCases => Set<CodingChallengeTestCase>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -85,6 +87,31 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(progress => progress.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(progress => progress.Activity).WithMany()
                 .HasForeignKey(progress => progress.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CodingChallenge>(entity =>
+        {
+            entity.ToTable("CodingChallenges");
+            entity.HasKey(challenge => challenge.Id);
+            entity.Property(challenge => challenge.Topic).HasMaxLength(200).IsRequired();
+            entity.Property(challenge => challenge.ProblemStatement).HasMaxLength(12000).IsRequired();
+            entity.Property(challenge => challenge.StarterCode).HasMaxLength(20000);
+            entity.HasIndex(challenge => challenge.ActivityId).IsUnique();
+            entity.HasOne(challenge => challenge.Activity).WithOne()
+                .HasForeignKey<CodingChallenge>(challenge => challenge.ActivityId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<CodingChallengeTestCase>(entity =>
+        {
+            entity.ToTable("CodingChallengeTestCases", table =>
+                table.HasCheckConstraint("CK_CodingChallengeTestCases_Order", "[Order] > 0"));
+            entity.HasKey(testCase => testCase.Id);
+            entity.Property(testCase => testCase.Input).HasMaxLength(10000).IsRequired();
+            entity.Property(testCase => testCase.ExpectedOutput).HasMaxLength(10000).IsRequired();
+            entity.HasIndex(testCase => new { testCase.CodingChallengeId, testCase.Order }).IsUnique();
+            entity.HasOne(testCase => testCase.CodingChallenge).WithMany(challenge => challenge.TestCases)
+                .HasForeignKey(testCase => testCase.CodingChallengeId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ApplicationUser>().ToTable("Users");

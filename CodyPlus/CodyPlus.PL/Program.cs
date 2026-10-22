@@ -14,6 +14,10 @@ namespace CodyPlus.PL
             {
                 return;
             }
+            if (await CodingChallengeImportCommand.TryRunAsync(builder, args))
+            {
+                return;
+            }
             MapsterConfig.RegisterMappings();
 
             // Add services to the container.
@@ -24,10 +28,12 @@ namespace CodyPlus.PL
             builder.Services.AddIdentityServices();
             builder.Services.AddRepositories();
             builder.Services.AddApplicationServices(builder.Configuration);
+            builder.Services.AddCodingChallengeIntegrations(builder.Configuration);
             builder.Services.AddAuthenticationRateLimiting(builder.Configuration);
             builder.Services.AddPasswordResetRateLimiting();
             builder.Services.AddEmailConfirmationRateLimiting();
             builder.Services.AddPuzzleRateLimiting();
+            builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddFrontendCors();
             builder.Services.AddSpaAntiforgery();
