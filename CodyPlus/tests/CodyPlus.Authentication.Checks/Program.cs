@@ -17,6 +17,16 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+if (args.Contains("--coding-challenge-hints-sql-only", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeHintSqlChecks.RunAsync(args);
+    return;
+}
+if (args.Contains("--coding-challenge-hints-migrations-sql-only", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeHintSqlChecks.RunMigrationChainAsync(args);
+    return;
+}
 if (args.Contains("--offline-coding-challenge-checks", StringComparer.OrdinalIgnoreCase))
 {
     await CodingChallengeChecks.RunAsync();
