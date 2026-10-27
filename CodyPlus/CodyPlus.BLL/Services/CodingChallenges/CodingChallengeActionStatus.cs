@@ -14,11 +14,16 @@ public enum CodingChallengeActionStatus
     TimeLimitExceeded,
     Rejected,
     Completed,
-    AlreadyCompleted
+    AlreadyCompleted,
+    HintLimitReached,
+    HintGenerationInProgress,
+    HintReservationUnavailable
 }
 
 public sealed class CodingChallengeResult<T>
 {
     public CodingChallengeActionStatus Status { get; init; }
     public T? Response { get; init; }
+    public int? HintsUsed { get; init; }
+    public int? HintsRemaining { get; init; }
 }

@@ -17,6 +17,12 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+if (args.Contains("--offline-coding-challenge-checks", StringComparer.OrdinalIgnoreCase))
+{
+    await CodingChallengeChecks.RunAsync();
+    await CodingChallengeApiChecks.RunAsync();
+    return;
+}
 if (args.Contains("--live-judge0", StringComparer.OrdinalIgnoreCase))
 {
     await CodingChallengeChecks.RunLiveJudge0Async();

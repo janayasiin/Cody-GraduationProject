@@ -10,16 +10,19 @@ namespace CodyPlus.BLL.Services.CodingChallenges;
 public sealed class CodingChallengeService : ICodingChallengeService
 {
     private readonly ICodingChallengeRepository _codingChallengeRepository;
+    private readonly ICodingChallengeHintRepository _codingChallengeHintRepository;
     private readonly IStudentProgressService _studentProgressService;
     private readonly IJudge0Client _judge0Client;
     private readonly IGeminiHintClient _geminiHintClient;
     private readonly Judge0Options _judge0Options;
 
     public CodingChallengeService(ICodingChallengeRepository codingChallengeRepository,
+        ICodingChallengeHintRepository codingChallengeHintRepository,
         IStudentProgressService studentProgressService, IJudge0Client judge0Client,
         IGeminiHintClient geminiHintClient, IOptions<Judge0Options> judge0Options)
     {
         _codingChallengeRepository = codingChallengeRepository;
+        _codingChallengeHintRepository = codingChallengeHintRepository;
         _studentProgressService = studentProgressService;
         _judge0Client = judge0Client;
         _geminiHintClient = geminiHintClient;
@@ -202,20 +205,147 @@ public sealed class CodingChallengeService : ICodingChallengeService
             return Result<CodingChallengeHintResponse>(CodingChallengeActionStatus.InvalidRequest);
         }
 
-        try
+        if (!request.RequestId.HasValue || request.RequestId.Value == Guid.Empty)
         {
-            var hint = await _geminiHintClient.GetHintAsync(challenge.Topic, challenge.ProblemStatement,
-                request.SourceCode, cancellationToken);
+            return Result<CodingChallengeHintResponse>(CodingChallengeActionStatus.InvalidRequest);
+        }
+        var requestId = request.RequestId.Value;
+
+        var now = DateTimeOffset.UtcNow;
+        var reservationId = Guid.NewGuid();
+        var reservation = await _codingChallengeHintRepository.ReserveAsync(userId, activityId, requestId,
+            now, now.AddMinutes(2), reservationId, cancellationToken);
+        var previousHints = await _codingChallengeHintRepository.GetGeneratedAsync(userId, activityId,
+            cancellationToken);
+        var hintsUsed = previousHints.Count;
+        if (reservation.Status == CodingChallengeHintReservationStatus.LimitReached)
+        {
+            return HintStatus(CodingChallengeActionStatus.HintLimitReached, 3);
+        }
+        if (reservation.Status == CodingChallengeHintReservationStatus.ExistingPending)
+        {
+            return HintStatus(CodingChallengeActionStatus.HintGenerationInProgress, hintsUsed);
+        }
+        if (reservation.Status == CodingChallengeHintReservationStatus.LockUnavailable)
+        {
+            return HintStatus(CodingChallengeActionStatus.HintReservationUnavailable, hintsUsed);
+        }
+        if (reservation.Status == CodingChallengeHintReservationStatus.ExistingGenerated)
+        {
+            var existing = reservation.Hint!;
             return new CodingChallengeResult<CodingChallengeHintResponse>
             {
                 Status = CodingChallengeActionStatus.Success,
-                Response = new CodingChallengeHintResponse { Hint = hint }
+                Response = CreateHintResponse(existing.HintText!, existing.HintNumber, hintsUsed, requestId)
+            };
+        }
+
+        var reservedHint = reservation.Hint!;
+        var generatedSuccessfully = false;
+
+        try
+        {
+            var hint = await _geminiHintClient.GetHintAsync(challenge.Topic, challenge.ProblemStatement,
+                request.SourceCode, reservedHint.HintNumber,
+                previousHints.Select(item => item.HintText!).ToList(), cancellationToken);
+            var completedHint = await _codingChallengeHintRepository.CompleteReservationAsync(reservedHint.Id,
+                reservationId, userId, activityId, requestId, hint, DateTimeOffset.UtcNow, cancellationToken);
+            if (completedHint == null)
+            {
+                return HintStatus(CodingChallengeActionStatus.HintGenerationInProgress, hintsUsed);
+            }
+            generatedSuccessfully = true;
+            var generatedHints = await _codingChallengeHintRepository.GetGeneratedAsync(userId, activityId,
+                cancellationToken);
+            return new CodingChallengeResult<CodingChallengeHintResponse>
+            {
+                Status = CodingChallengeActionStatus.Success,
+                Response = CreateHintResponse(completedHint.HintText!, completedHint.HintNumber,
+                    generatedHints.Count, requestId)
             };
         }
         catch (CodingChallengeProviderException)
         {
+            await _codingChallengeHintRepository.ReleaseReservationAsync(reservedHint.Id, reservationId,
+                CancellationToken.None);
             return Result<CodingChallengeHintResponse>(CodingChallengeActionStatus.ProviderUnavailable);
         }
+        catch (OperationCanceledException)
+        {
+            if (!generatedSuccessfully)
+            {
+                await _codingChallengeHintRepository.ReleaseReservationAsync(reservedHint.Id, reservationId,
+                    CancellationToken.None);
+            }
+            throw;
+        }
+        catch
+        {
+            if (!generatedSuccessfully)
+            {
+                await _codingChallengeHintRepository.ReleaseReservationAsync(reservedHint.Id, reservationId,
+                    CancellationToken.None);
+            }
+            throw;
+        }
+    }
+
+    public async Task<CodingChallengeResult<CodingChallengeHintHistoryResponse>> GetHintHistoryAsync(string userId,
+        int activityId, CancellationToken cancellationToken)
+    {
+        var access = await CheckAccessAsync(userId, activityId, cancellationToken);
+        if (access.Status != CodingChallengeActionStatus.Success)
+        {
+            return Result<CodingChallengeHintHistoryResponse>(access.Status);
+        }
+        var challenge = await _codingChallengeRepository.GetByActivityIdAsync(activityId, cancellationToken);
+        if (challenge == null || !HasValidTestCases(challenge))
+        {
+            return Result<CodingChallengeHintHistoryResponse>(CodingChallengeActionStatus.NotConfigured);
+        }
+        var hints = await _codingChallengeHintRepository.GetGeneratedAsync(userId, activityId, cancellationToken);
+        var pending = await _codingChallengeHintRepository.HasActiveReservationAsync(userId, activityId,
+            DateTimeOffset.UtcNow, cancellationToken);
+        return new CodingChallengeResult<CodingChallengeHintHistoryResponse>
+        {
+            Status = CodingChallengeActionStatus.Success,
+            Response = new CodingChallengeHintHistoryResponse
+            {
+                HintsUsed = hints.Count,
+                HintsRemaining = Math.Max(0, 3 - hints.Count),
+                GenerationInProgress = pending,
+                Hints = hints.Select(item => new CodingChallengeHintHistoryItemResponse
+                {
+                    HintNumber = item.HintNumber,
+                    Hint = item.HintText!,
+                    GeneratedAt = item.GeneratedAt!.Value
+                }).ToList()
+            }
+        };
+    }
+
+    private static CodingChallengeHintResponse CreateHintResponse(string hint, int hintNumber, int hintsUsed,
+        Guid requestId)
+    {
+        return new CodingChallengeHintResponse
+        {
+            Hint = hint,
+            HintNumber = hintNumber,
+            HintsUsed = hintsUsed,
+            HintsRemaining = Math.Max(0, 3 - hintsUsed),
+            RequestId = requestId
+        };
+    }
+
+    private static CodingChallengeResult<CodingChallengeHintResponse> HintStatus(
+        CodingChallengeActionStatus status, int hintsUsed)
+    {
+        return new CodingChallengeResult<CodingChallengeHintResponse>
+        {
+            Status = status,
+            HintsUsed = hintsUsed,
+            HintsRemaining = Math.Max(0, 3 - hintsUsed)
+        };
     }
 
     private async Task<(CodingChallengeActionStatus Status, ActivityProgressResponse? Activity)> CheckAccessAsync(

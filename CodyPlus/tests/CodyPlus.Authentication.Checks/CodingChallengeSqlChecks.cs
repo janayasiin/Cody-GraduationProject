@@ -77,7 +77,7 @@ internal static class CodingChallengeSqlChecks
     {
         await using var db = new ApplicationDbContext(options);
         var progressService = new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
-        var service = new CodingChallengeService(new CodingChallengeRepository(db), progressService,
+        var service = new CodingChallengeService(new CodingChallengeRepository(db), new CodingChallengeHintRepository(db), progressService,
             new GateJudge0Client(gate), new NoOpGeminiClient(), Options.Create(new Judge0Options()));
         var result = await service.EvaluateAsync("race", activityId,
             new EvaluateCodingChallengeRequest { SourceCode = "valid" }, default);
@@ -123,7 +123,7 @@ internal static class CodingChallengeSqlChecks
 
     private sealed class NoOpGeminiClient : IGeminiHintClient
     {
-        public Task<string> GetHintAsync(string topic, string problemStatement, string sourceCode,
-            CancellationToken cancellationToken) => Task.FromResult("hint");
+        public Task<string> GetHintAsync(string topic, string problemStatement, string sourceCode, int hintNumber,
+            IReadOnlyList<string> previousHints, CancellationToken cancellationToken) => Task.FromResult("hint");
     }
 }
