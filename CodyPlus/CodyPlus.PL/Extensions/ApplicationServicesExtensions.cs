@@ -12,6 +12,7 @@ public static class ApplicationServicesExtensions
     public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IAuthenticationService, AuthenticationService>();
+        services.AddScoped<CodyPlus.BLL.Services.Account.IAccountService, CodyPlus.BLL.Services.Account.AccountService>();
         services.AddSingleton<ConfirmationEmailResendCooldown>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IStageService, StageService>();

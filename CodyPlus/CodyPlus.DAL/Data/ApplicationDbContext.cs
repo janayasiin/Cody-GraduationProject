@@ -139,6 +139,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         });
 
         builder.Entity<ApplicationUser>().ToTable("Users");
+        builder.Entity<ApplicationUser>().Property(user => user.Bio).HasMaxLength(200);
         builder.Entity<IdentityRole>().ToTable("Roles");
         builder.Entity<IdentityUserRole<string>>().ToTable("UserRoles");
         builder.Entity<IdentityUserClaim<string>>().ToTable("UserClaims");

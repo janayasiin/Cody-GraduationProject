@@ -20,6 +20,16 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--offline-account-service-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AccountChecks.RunAsync(serviceOnly: true);
+        return;
+    }
+    if (args.Contains("--offline-account-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AccountChecks.RunAsync();
+        return;
+    }
     if (args.Contains("--offline-jwt-authorization-checks", StringComparer.OrdinalIgnoreCase))
     {
         await StudentProgressApiChecks.RunAsync();
