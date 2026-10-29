@@ -7,6 +7,7 @@ public static class RepositoryExtensions
     public static IServiceCollection AddRepositories(this IServiceCollection services)
     {
         services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
+        services.AddScoped<ILeaderboardRepository, LeaderboardRepository>();
         services.AddScoped<IUserAchievementRepository, UserAchievementRepository>();
         services.AddScoped<IUserLoginDayRepository, UserLoginDayRepository>();
         services.AddScoped<IStageRepository, StageRepository>();

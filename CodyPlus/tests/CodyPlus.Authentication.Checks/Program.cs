@@ -17,6 +17,16 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+if (args.Contains("--offline-leaderboard-checks", StringComparer.OrdinalIgnoreCase))
+{
+    await LeaderboardChecks.RunAsync();
+    return;
+}
+if (args.Contains("--offline-leaderboard-api-checks", StringComparer.OrdinalIgnoreCase))
+{
+    await LeaderboardApiChecks.RunAsync();
+    return;
+}
 if (args.Contains("--offline-achievement-api-checks", StringComparer.OrdinalIgnoreCase))
 {
     await AchievementApiChecks.RunAsync();
