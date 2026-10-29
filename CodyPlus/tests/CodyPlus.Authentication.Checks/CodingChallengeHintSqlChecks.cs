@@ -17,7 +17,21 @@ internal static class CodingChallengeHintSqlChecks
     private const string ServerEnvironmentVariable = "CODYPLUS_HINT_SQL_CHECKS_SERVER";
     private const string AllowedLocalDbInstance = @"(localdb)\MSSQLLocalDB";
     private const string DatabasePrefix = "CodyPlus_HintIntegrationTest_";
-    private const string LatestHintMigration = "20261027180444_AddCodingChallengeHintHistory";
+    private static readonly string[] ExpectedMigrations =
+    [
+        "20260929143853_InitialIdentity",
+        "20260929154102_RenameIdentityTables",
+        "20260929164347_AddRefreshTokens",
+        "20260929210650_AddPasswordResetChallenges",
+        "20261001161141_AddStageFoundation",
+        "20261009180215_RemoveStageDisplayContent",
+        "20261013195008_AddUserActivityProgress",
+        "20261018213733_AddPuzzleActivities",
+        "20261022194452_AddCodingChallenges",
+        "20261027180444_AddCodingChallengeHintHistory",
+        "20261029181055_AddAccountBio",
+        "20261029184344_AddAchievements"
+    ];
     private const string PrimaryUser = "hint-sql-primary";
     private const string OtherUser = "hint-sql-other";
     private const string RecoveryUser = "hint-sql-recovery";
@@ -52,6 +66,14 @@ internal static class CodingChallengeHintSqlChecks
 
     public static async Task RunMigrationChainAsync(string[] args)
     {
+        // GetMigrations reads assembly metadata only. Do this before any connection or database creation.
+        await using (var inventoryContext = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseSqlServer(BuildConnectionString(AllowedLocalDbInstance, "master")).Options))
+        {
+            Check(inventoryContext.Database.GetMigrations().SequenceEqual(ExpectedMigrations, StringComparer.Ordinal),
+                "the assembly contains exactly the 12 approved migrations in order (checked before database creation)");
+        }
+
         var database = await CreateOptedInDatabaseAsync(args);
         if (database == null)
         {
@@ -62,20 +84,16 @@ internal static class CodingChallengeHintSqlChecks
         {
             await using (var context = database.CreateContext())
             {
-                var migrations = context.Database.GetMigrations().ToArray();
-                if (migrations.Length == 0 || migrations[^1] != LatestHintMigration)
-                {
-                    throw new InvalidOperationException("The expected current migration chain was not found.");
-                }
-
                 await context.Database.MigrateAsync();
                 var applied = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
                 var pending = (await context.Database.GetPendingMigrationsAsync()).ToArray();
-                Check(applied.SequenceEqual(migrations, StringComparer.Ordinal) && pending.Length == 0,
+                Check(applied.SequenceEqual(ExpectedMigrations, StringComparer.Ordinal) && pending.Length == 0,
                     "all existing EF Core migrations applied in order to the disposable database");
-                Check(applied[^1] == LatestHintMigration,
-                    "the CodingChallengeHintHistory migration is the last applied migration");
+                Check(applied[^1] == ExpectedMigrations[^1],
+                    "AddAchievements is the last applied migration");
             }
+
+            await VerifyCombinedSchemaAsync(database);
 
             Console.WriteLine("PASS: disposable SQL Server migration-chain verification completed.");
         }
@@ -83,6 +101,168 @@ internal static class CodingChallengeHintSqlChecks
         {
             await database.DisposeAsync();
         }
+    }
+
+    private static async Task VerifyCombinedSchemaAsync(DisposableSqlDatabase database)
+    {
+        await using var connection = new SqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        // Metadata reads only, against the same generated database that this run owns.
+        async Task VerifyColumns(string table, (string Name, string Type, int Bytes, bool Nullable, bool Identity)[] expected,
+            bool exactCount = true)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT c.name, t.name, c.max_length, c.is_nullable, c.is_identity FROM sys.columns c INNER JOIN sys.types t ON t.user_type_id=c.user_type_id WHERE c.object_id=OBJECT_ID(@table, 'U');";
+            command.Parameters.AddWithValue("@table", "dbo." + table);
+            var actual = new Dictionary<string, (string Type, int Bytes, bool Nullable, bool Identity)>(StringComparer.Ordinal);
+            await using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    actual.Add(reader.GetString(0), (reader.GetString(1), reader.GetInt16(2), reader.GetBoolean(3), reader.GetBoolean(4)));
+                }
+            }
+            Check(actual.Count > 0 && (!exactCount || actual.Count == expected.Length), table + " exists with expected column count");
+            foreach (var column in expected)
+            {
+                Check(actual.TryGetValue(column.Name, out var value)
+                    && value == (column.Type, column.Bytes, column.Nullable, column.Identity),
+                    table + "." + column.Name + " type/length/nullability/identity matches migration");
+            }
+        }
+
+        await VerifyColumns("CodingChallengeHints",
+        [
+            ("Id", "int", 4, false, true), ("UserId", "nvarchar", 900, false, false),
+            ("ActivityId", "int", 4, false, false), ("HintNumber", "int", 4, false, false),
+            ("Status", "int", 4, false, false), ("HintText", "nvarchar", 2400, true, false),
+            ("RequestId", "uniqueidentifier", 16, false, false), ("ReservationId", "uniqueidentifier", 16, false, false),
+            ("CreatedAt", "datetimeoffset", 10, false, false), ("GeneratedAt", "datetimeoffset", 10, true, false),
+            ("ReservationExpiresAt", "datetimeoffset", 10, true, false)
+        ]);
+        // SQL Server reports nvarchar length in bytes: 200 characters = 400 bytes.
+        await VerifyColumns("Users", [("Bio", "nvarchar", 400, true, false)], exactCount: false);
+        await VerifyColumns("UserAchievements",
+        [
+            ("Id", "int", 4, false, true), ("UserId", "nvarchar", 900, false, false),
+            ("Code", "int", 4, false, false), ("EarnedAt", "datetimeoffset", 10, false, false)
+        ]);
+        await VerifyColumns("UserLoginDays",
+        [
+            ("Id", "int", 4, false, true), ("UserId", "nvarchar", 900, false, false),
+            ("Date", "date", 3, false, false), ("FirstSuccessfulLoginAt", "datetimeoffset", 10, false, false)
+        ]);
+
+        static string Normalize(string? expression) => System.Text.RegularExpressions.Regex
+            .Replace(expression ?? string.Empty, @"[\s\[\]\(\)]", string.Empty).ToUpperInvariant();
+
+        async Task VerifyIndexes(string table, (string Name, bool Unique, bool Primary, string Columns, string? Filter)[] expected)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT i.name, i.is_unique, i.is_primary_key, i.filter_definition, i.is_disabled, c.name FROM sys.indexes i INNER JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id INNER JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.object_id=OBJECT_ID(@table, 'U') AND ic.key_ordinal>0 ORDER BY i.name, ic.key_ordinal;";
+            command.Parameters.AddWithValue("@table", "dbo." + table);
+            var actual = new Dictionary<string, (bool Unique, bool Primary, string? Filter, bool Disabled, List<string> Columns)>();
+            await using (var reader = await command.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                {
+                    var name = reader.GetString(0);
+                    if (!actual.ContainsKey(name))
+                    {
+                        actual.Add(name, (reader.GetBoolean(1), reader.GetBoolean(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                            reader.GetBoolean(4), []));
+                    }
+                    actual[name].Columns.Add(reader.GetString(5));
+                }
+            }
+            Check(actual.Count == expected.Length, table + " expected index inventory");
+            foreach (var index in expected)
+            {
+                Check(actual.TryGetValue(index.Name, out var value) && value.Unique == index.Unique && value.Primary == index.Primary
+                    && !value.Disabled && string.Join(",", value.Columns) == index.Columns && Normalize(value.Filter) == Normalize(index.Filter),
+                    index.Name + " ordered keys/uniqueness/primary-key/filter/enabled state");
+            }
+        }
+        await VerifyIndexes("CodingChallengeHints",
+        [
+            ("PK_CodingChallengeHints", true, true, "Id", null),
+            ("IX_CodingChallengeHints_ActivityId", false, false, "ActivityId", null),
+            ("IX_CodingChallengeHints_UserId_ActivityId_HintNumber", true, false, "UserId,ActivityId,HintNumber", null),
+            ("IX_CodingChallengeHints_UserId_ActivityId_RequestId", true, false, "UserId,ActivityId,RequestId", null),
+            ("IX_CodingChallengeHints_UserId_ActivityId_Status", true, false, "UserId,ActivityId,Status", "[Status] = 1")
+        ]);
+        await VerifyIndexes("UserAchievements",
+        [
+            ("PK_UserAchievements", true, true, "Id", null),
+            ("IX_UserAchievements_UserId_Code", true, false, "UserId,Code", null)
+        ]);
+        await VerifyIndexes("UserLoginDays",
+        [
+            ("PK_UserLoginDays", true, true, "Id", null),
+            ("IX_UserLoginDays_UserId_Date", true, false, "UserId,Date", null)
+        ]);
+
+        async Task VerifyChecks(string table, Dictionary<string, string> expected)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT name, definition, is_disabled, is_not_trusted FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(@table, 'U');";
+            command.Parameters.AddWithValue("@table", "dbo." + table);
+            var count = 0;
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                count++;
+                var actualDefinition = Normalize(reader.GetString(1));
+                var matchesDefinition = expected.TryGetValue(reader.GetString(0), out var definition)
+                    && actualDefinition == Normalize(definition);
+                if (reader.GetString(0) == "CK_CodingChallengeHints_Status")
+                {
+                    // IN may be retained or expanded in either order by SQL Server.
+                    matchesDefinition = actualDefinition == Normalize("[Status] IN (1, 2)")
+                        || actualDefinition == Normalize("[Status] = 1 OR [Status] = 2")
+                        || actualDefinition == Normalize("[Status] = 2 OR [Status] = 1");
+                }
+                Check(matchesDefinition && !reader.GetBoolean(2) && !reader.GetBoolean(3),
+                    table + " check constraint definition/enabled/trusted: " + reader.GetString(0));
+            }
+            Check(count == expected.Count, table + " expected check-constraint inventory");
+        }
+        await VerifyChecks("CodingChallengeHints", new Dictionary<string, string>
+        {
+            ["CK_CodingChallengeHints_Content"] = "([Status] = 1 AND [HintText] IS NULL AND [GeneratedAt] IS NULL) OR ([Status] = 2 AND [HintText] IS NOT NULL AND [GeneratedAt] IS NOT NULL)",
+            // SQL Server canonicalizes BETWEEN and IN to comparisons in sys.check_constraints.
+            ["CK_CodingChallengeHints_HintNumber"] = "[HintNumber] >= 1 AND [HintNumber] <= 3",
+            ["CK_CodingChallengeHints_Status"] = "[Status] = 1 OR [Status] = 2"
+        });
+        await VerifyChecks("UserAchievements", new Dictionary<string, string>
+        {
+            ["CK_UserAchievements_Code"] = "[Code] >= 1 AND [Code] <= 6"
+        });
+        await VerifyChecks("UserLoginDays", new Dictionary<string, string>());
+
+        async Task VerifyForeignKeys(string table, (string Name, string Column, string Target)[] expected)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT fk.name, pc.name, rs.name, rt.name, rc.name, fk.delete_referential_action_desc, fk.update_referential_action_desc, fk.is_disabled, fk.is_not_trusted FROM sys.foreign_keys fk INNER JOIN sys.foreign_key_columns fc ON fc.constraint_object_id=fk.object_id INNER JOIN sys.columns pc ON pc.object_id=fc.parent_object_id AND pc.column_id=fc.parent_column_id INNER JOIN sys.tables rt ON rt.object_id=fc.referenced_object_id INNER JOIN sys.schemas rs ON rs.schema_id=rt.schema_id INNER JOIN sys.columns rc ON rc.object_id=fc.referenced_object_id AND rc.column_id=fc.referenced_column_id WHERE fk.parent_object_id=OBJECT_ID(@table, 'U');";
+            command.Parameters.AddWithValue("@table", "dbo." + table);
+            var actual = new List<(string Name, string Column, string Target)>();
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                Check(reader.GetString(2) == "dbo" && reader.GetString(4) == "Id" && reader.GetString(5) == "CASCADE"
+                    && reader.GetString(6) == "NO_ACTION" && !reader.GetBoolean(7) && !reader.GetBoolean(8),
+                    reader.GetString(0) + " referenced schema/key, cascade delete, enabled/trusted state");
+                actual.Add((reader.GetString(0), reader.GetString(1), reader.GetString(3)));
+            }
+            Check(actual.Count == expected.Length && expected.All(actual.Contains), table + " exact foreign-key inventory");
+        }
+        await VerifyForeignKeys("CodingChallengeHints",
+        [
+            ("FK_CodingChallengeHints_Activities_ActivityId", "ActivityId", "Activities"),
+            ("FK_CodingChallengeHints_Users_UserId", "UserId", "Users")
+        ]);
+        await VerifyForeignKeys("UserAchievements", [("FK_UserAchievements_Users_UserId", "UserId", "Users")]);
+        await VerifyForeignKeys("UserLoginDays", [("FK_UserLoginDays_Users_UserId", "UserId", "Users")]);
     }
 
     private static async Task<DisposableSqlDatabase?> CreateOptedInDatabaseAsync(string[] args)

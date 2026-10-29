@@ -20,6 +20,26 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--offline-leaderboard-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await LeaderboardChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-leaderboard-api-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await LeaderboardApiChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-achievement-api-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AchievementApiChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-achievement-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AchievementChecks.RunAsync();
+        return;
+    }
     if (args.Contains("--offline-account-service-checks", StringComparer.OrdinalIgnoreCase))
     {
         await AccountChecks.RunAsync(serviceOnly: true);
@@ -115,6 +135,9 @@ builder.Services.AddSingleton<IEmailSender>(mail);
 builder.Services.AddScoped<ITokenService, TokenService>();
 var failAuthentication = false;
 builder.Services.AddScoped<AuthenticationService>();
+builder.Services.AddRepositories();
+builder.Services.AddScoped<CodyPlus.BLL.Services.StudentProgress.StudentProgressService>();
+builder.Services.AddScoped<CodyPlus.BLL.Services.Achievements.IAchievementService, CodyPlus.BLL.Services.Achievements.AchievementService>();
 builder.Services.AddSingleton<ConfirmationEmailResendCooldown>();
 builder.Services.AddScoped<IAuthenticationService>(sp => failAuthentication
     ? new ThrowingAuthenticationService()

@@ -13,10 +13,13 @@ public static class ApplicationServicesExtensions
     {
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<CodyPlus.BLL.Services.Account.IAccountService, CodyPlus.BLL.Services.Account.AccountService>();
+        services.AddScoped<CodyPlus.BLL.Services.Leaderboard.ILeaderboardService, CodyPlus.BLL.Services.Leaderboard.LeaderboardService>();
         services.AddSingleton<ConfirmationEmailResendCooldown>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IStageService, StageService>();
-        services.AddScoped<IStudentProgressService, StudentProgressService>();
+        services.AddScoped<StudentProgressService>();
+        services.AddScoped<CodyPlus.BLL.Services.Achievements.IAchievementService, CodyPlus.BLL.Services.Achievements.AchievementService>();
+        services.AddScoped<IStudentProgressService, CodyPlus.BLL.Services.Achievements.AchievementProgressService>();
         services.AddScoped<IPuzzleService, PuzzleService>();
         services.AddScoped<PuzzleContentImporter>();
         services.AddScoped<ICodingChallengeService, CodingChallengeService>();

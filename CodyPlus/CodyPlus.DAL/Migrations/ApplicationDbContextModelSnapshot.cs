@@ -442,6 +442,36 @@ namespace CodyPlus.DAL.Migrations
                     b.ToTable("Stages", (string)null);
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserAchievement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Code")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("EarnedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("UserAchievements", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserAchievements_Code", "[Code] BETWEEN 1 AND 6");
+                        });
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.UserActivityProgress", b =>
                 {
                     b.Property<int>("Id")
@@ -468,6 +498,33 @@ namespace CodyPlus.DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("UserActivityProgresses", (string)null);
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserLoginDay", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset>("FirstSuccessfulLoginAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Date")
+                        .IsUnique();
+
+                    b.ToTable("UserLoginDays", (string)null);
                 });
 
             modelBuilder.Entity("CodyPlus.DAL.Models.UserPuzzleQuestionProgress", b =>
@@ -727,6 +784,17 @@ namespace CodyPlus.DAL.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserAchievement", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("CodyPlus.DAL.Models.UserActivityProgress", b =>
                 {
                     b.HasOne("CodyPlus.DAL.Models.Activity", "Activity")
@@ -742,6 +810,17 @@ namespace CodyPlus.DAL.Migrations
                         .IsRequired();
 
                     b.Navigation("Activity");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CodyPlus.DAL.Models.UserLoginDay", b =>
+                {
+                    b.HasOne("CodyPlus.DAL.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("User");
                 });
