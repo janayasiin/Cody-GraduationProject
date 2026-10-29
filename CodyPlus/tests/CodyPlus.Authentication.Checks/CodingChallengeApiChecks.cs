@@ -21,13 +21,14 @@ internal static class CodingChallengeApiChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
-        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Issuer"] = "CodingChecks",
             ["Jwt:Audience"] = "CodingChecks",
             ["Jwt:Key"] = key,
-            ["CodingChallengeRateLimits:RunPermitLimit"] = "2",
+            // One anonymous smoke request plus the existing two authorized requests.
+            ["CodingChallengeRateLimits:RunPermitLimit"] = "3",
             ["CodingChallengeRateLimits:EvaluatePermitLimit"] = "10",
             ["CodingChallengeRateLimits:HintPermitLimit"] = "10",
             ["CodingChallengeRateLimits:WindowMinutes"] = "1"
@@ -45,9 +46,9 @@ internal static class CodingChallengeApiChecks
         builder.Services.AddControllers().AddApplicationPart(typeof(CodingChallengesController).Assembly);
         await using var app = builder.Build();
         app.UseRouting();
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseRateLimiter();
         app.MapControllers();
         await app.StartAsync();
         try
@@ -58,6 +59,17 @@ internal static class CodingChallengeApiChecks
                     .Features.Get<IServerAddressesFeature>()!.Addresses.Single())
             };
             const string root = "/api/coding-challenges/activities/404";
+            await JwtAuthorizationChecks.CheckRejectedTokensAsync(http, root, key,
+                "CodingChecks", "CodingChecks", () => service.Calls);
+            foreach (var suffix in new[] { "/run", "/hint", "/hints" })
+            {
+                using var request = new HttpRequestMessage(suffix == "/hints" ? HttpMethod.Get : HttpMethod.Post,
+                    root + suffix);
+                request.Content = JsonContent.Create(new { sourceCode = "synthetic", requestId = Guid.NewGuid() });
+                using var response = await http.SendAsync(request);
+                Check(response.StatusCode == HttpStatusCode.Unauthorized && service.Calls == 0,
+                    "anonymous " + suffix + " returns 401 without invoking service");
+            }
             Check((await http.GetAsync(root)).StatusCode == HttpStatusCode.Unauthorized,
                 "coding challenge GET requires authentication");
             Check((await http.PostAsJsonAsync(root + "/evaluate", new { sourceCode = "int main() {}" })).StatusCode
@@ -134,11 +146,53 @@ internal static class CodingChallengeApiChecks
             Check(evaluated.StatusCode == HttpStatusCode.OK && evaluationBody!.Status == "Completed"
                 && service.EvaluateUsers.Last() == "student-c", "evaluate uses authenticated identity and machine-readable status");
 
+            var hintRequestId = Guid.NewGuid();
             using var hint = new HttpRequestMessage(HttpMethod.Post, root + "/hint")
-                { Content = JsonContent.Create(new CodingChallengeHintRequest { SourceCode = "unfinished" }) };
+                { Content = JsonContent.Create(new CodingChallengeHintRequest
+                    { RequestId = hintRequestId, SourceCode = "unfinished" }) };
             hint.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);
-            Check((await http.SendAsync(hint)).StatusCode == HttpStatusCode.OK
-                && service.HintUsers.Last() == "student-c", "hint endpoint is authenticated");
+            var hintResponse = await http.SendAsync(hint);
+            Check(hintResponse.StatusCode == HttpStatusCode.OK && service.HintUsers.Last() == "student-c"
+                && service.HintRequests.Last().RequestId == hintRequestId,
+                "hint endpoint requires and forwards the caller request ID");
+
+            using var missingRequestId = new HttpRequestMessage(HttpMethod.Post, root + "/hint")
+                { Content = JsonContent.Create(new { sourceCode = "unfinished" }) };
+            missingRequestId.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);
+            var callsBeforeInvalidHintRequests = service.Calls;
+            Check((await http.SendAsync(missingRequestId)).StatusCode == HttpStatusCode.BadRequest
+                && service.Calls == callsBeforeInvalidHintRequests,
+                "missing hint request ID is rejected before service execution");
+
+            using var invalidRequestId = new HttpRequestMessage(HttpMethod.Post, root + "/hint")
+                { Content = new StringContent("{\"requestId\":\"not-a-uuid\",\"sourceCode\":\"unfinished\"}",
+                    System.Text.Encoding.UTF8, "application/json") };
+            invalidRequestId.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);
+            Check((await http.SendAsync(invalidRequestId)).StatusCode == HttpStatusCode.BadRequest
+                && service.Calls == callsBeforeInvalidHintRequests,
+                "invalid hint request ID is rejected without service execution");
+
+            service.NextHintStatus = CodingChallengeActionStatus.HintReservationUnavailable;
+            using var unavailableHint = new HttpRequestMessage(HttpMethod.Post, root + "/hint")
+                { Content = JsonContent.Create(new CodingChallengeHintRequest
+                    { RequestId = Guid.NewGuid(), SourceCode = "unfinished" }) };
+            unavailableHint.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);
+            var unavailableResponse = await http.SendAsync(unavailableHint);
+            var unavailableBody = await unavailableResponse.Content.ReadFromJsonAsync<CodingChallengeHintStatusResponse>();
+            Check(unavailableResponse.StatusCode == HttpStatusCode.ServiceUnavailable
+                && unavailableResponse.Headers.RetryAfter?.Delta == TimeSpan.FromSeconds(5)
+                && unavailableBody?.Status == CodingChallengeActionStatus.HintReservationUnavailable.ToString()
+                && unavailableBody.HintsUsed == 1 && unavailableBody.HintsRemaining == 2,
+                "reservation lock timeout returns safe retryable 503 without changing quota");
+            service.NextHintStatus = CodingChallengeActionStatus.Success;
+
+            using var history = new HttpRequestMessage(HttpMethod.Get, root + "/hints?userId=attacker");
+            history.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);
+            var historyResponse = await http.SendAsync(history);
+            var historyBody = await historyResponse.Content.ReadFromJsonAsync<CodingChallengeHintHistoryResponse>();
+            Check(historyResponse.StatusCode == HttpStatusCode.OK && historyResponse.Headers.CacheControl?.NoStore == true
+                && historyBody?.HintsRemaining == 3 && service.HintHistoryUsers.Last() == "student-c",
+                "hint history is authenticated, no-store, and bound to JWT subject");
         }
         finally
         {
@@ -164,6 +218,9 @@ internal static class CodingChallengeApiChecks
         public List<RunCodeRequest> RunRequests { get; } = [];
         public List<string> EvaluateUsers { get; } = [];
         public List<string> HintUsers { get; } = [];
+        public List<string> HintHistoryUsers { get; } = [];
+        public List<CodingChallengeHintRequest> HintRequests { get; } = [];
+        public CodingChallengeActionStatus NextHintStatus { get; set; } = CodingChallengeActionStatus.Success;
 
         public Task<CodingChallengeResult<CodingChallengeResponse>> GetAsync(string userId, int activityId,
             CancellationToken cancellationToken)
@@ -207,10 +264,26 @@ internal static class CodingChallengeApiChecks
         {
             Calls++;
             HintUsers.Add(userId);
+            HintRequests.Add(request);
             return Task.FromResult(new CodingChallengeResult<CodingChallengeHintResponse>
             {
+                Status = NextHintStatus,
+                HintsUsed = 1,
+                HintsRemaining = 2,
+                Response = new CodingChallengeHintResponse { Hint = "Try a loop.", HintNumber = 1,
+                    HintsUsed = 1, HintsRemaining = 2, RequestId = request.RequestId ?? Guid.NewGuid() }
+            });
+        }
+
+        public Task<CodingChallengeResult<CodingChallengeHintHistoryResponse>> GetHintHistoryAsync(string userId,
+            int activityId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            HintHistoryUsers.Add(userId);
+            return Task.FromResult(new CodingChallengeResult<CodingChallengeHintHistoryResponse>
+            {
                 Status = CodingChallengeActionStatus.Success,
-                Response = new CodingChallengeHintResponse { Hint = "Try a loop." }
+                Response = new CodingChallengeHintHistoryResponse { HintsRemaining = 3 }
             });
         }
     }

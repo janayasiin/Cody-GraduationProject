@@ -17,6 +17,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<UserActivityProgress> UserActivityProgresses => Set<UserActivityProgress>();
     public DbSet<CodingChallenge> CodingChallenges => Set<CodingChallenge>();
     public DbSet<CodingChallengeTestCase> CodingChallengeTestCases => Set<CodingChallengeTestCase>();
+    public DbSet<CodingChallengeHint> CodingChallengeHints => Set<CodingChallengeHint>();
 
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
@@ -112,6 +113,29 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(testCase => new { testCase.CodingChallengeId, testCase.Order }).IsUnique();
             entity.HasOne(testCase => testCase.CodingChallenge).WithMany(challenge => challenge.TestCases)
                 .HasForeignKey(testCase => testCase.CodingChallengeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<CodingChallengeHint>(entity =>
+        {
+            entity.ToTable("CodingChallengeHints", table =>
+            {
+                table.HasCheckConstraint("CK_CodingChallengeHints_HintNumber", "[HintNumber] BETWEEN 1 AND 3");
+                table.HasCheckConstraint("CK_CodingChallengeHints_Status", "[Status] IN (1, 2)");
+                table.HasCheckConstraint("CK_CodingChallengeHints_Content", "([Status] = 1 AND [HintText] IS NULL AND [GeneratedAt] IS NULL) OR ([Status] = 2 AND [HintText] IS NOT NULL AND [GeneratedAt] IS NOT NULL)");
+            });
+            entity.HasKey(hint => hint.Id);
+            entity.Property(hint => hint.UserId).HasMaxLength(450).IsRequired();
+            entity.Property(hint => hint.HintText).HasMaxLength(1200);
+            entity.Property(hint => hint.Status).HasConversion<int>();
+            entity.HasIndex(hint => new { hint.UserId, hint.ActivityId, hint.HintNumber }).IsUnique();
+            entity.HasIndex(hint => new { hint.UserId, hint.ActivityId, hint.RequestId }).IsUnique();
+            entity.HasIndex(hint => new { hint.UserId, hint.ActivityId, hint.Status })
+                .IsUnique().HasFilter("[Status] = 1");
+            entity.Property(hint => hint.ReservationId).IsConcurrencyToken();
+            entity.HasOne(hint => hint.User).WithMany().HasForeignKey(hint => hint.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(hint => hint.Activity).WithMany().HasForeignKey(hint => hint.ActivityId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<ApplicationUser>().ToTable("Users");

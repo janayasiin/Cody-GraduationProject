@@ -17,43 +17,71 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-if (args.Contains("--live-judge0", StringComparer.OrdinalIgnoreCase))
+// Authentication-only takes precedence so no unrelated SQL or live selector can run.
+if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
-    await CodingChallengeChecks.RunLiveJudge0Async();
-    return;
-}
-if (args.Contains("--live-coding-challenge-evaluate", StringComparer.OrdinalIgnoreCase))
-{
-    await CodingChallengeChecks.RunLiveEvaluateAsync();
-    return;
-}
-if (args.Contains("--live-gemini-hint", StringComparer.OrdinalIgnoreCase))
-{
-    await CodingChallengeChecks.RunLiveGeminiHintAsync();
-    return;
-}
+    if (args.Contains("--offline-jwt-authorization-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await StudentProgressApiChecks.RunAsync();
+        await CodingChallengeApiChecks.RunAsync();
+        await JwtOwnershipChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--coding-challenge-hints-sql-only", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingChallengeHintSqlChecks.RunAsync(args);
+        return;
+    }
+    if (args.Contains("--coding-challenge-hints-migrations-sql-only", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingChallengeHintSqlChecks.RunMigrationChainAsync(args);
+        return;
+    }
+    if (args.Contains("--offline-coding-challenge-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        CodingChallengeHintSqlChecks.RunOfflineTargetChecks();
+        await CodingChallengeChecks.RunAsync();
+        await CodingChallengeApiChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--live-judge0", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingChallengeChecks.RunLiveJudge0Async();
+        return;
+    }
+    if (args.Contains("--live-coding-challenge-evaluate", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingChallengeChecks.RunLiveEvaluateAsync();
+        return;
+    }
+    if (args.Contains("--live-gemini-hint", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingChallengeChecks.RunLiveGeminiHintAsync();
+        return;
+    }
 
-await StudentProgressChecks.RunAsync();
-await StudentProgressApiChecks.RunAsync();
-await CodingChallengeChecks.RunAsync();
-await CodingChallengeApiChecks.RunAsync();
-await PuzzleImportCommandChecks.RunAsync();
-if (args.Contains("--lesson-sql-checks"))
-{
-    await LessonCompletionChecks.RunAsync();
-}
-if (args.Contains("--puzzle-sql-checks"))
-{
-    await PuzzleChecks.RunAsync();
-    await PuzzleCompletionChecks.RunAsync();
-}
-if (args.Contains("--game-sql-checks"))
-{
-    await GameCompletionChecks.RunAsync();
-}
-if (args.Contains("--coding-challenge-sql-checks"))
-{
-    await CodingChallengeSqlChecks.RunAsync();
+    await StudentProgressChecks.RunAsync();
+    await StudentProgressApiChecks.RunAsync();
+    await CodingChallengeChecks.RunAsync();
+    await CodingChallengeApiChecks.RunAsync();
+    await PuzzleImportCommandChecks.RunAsync();
+    if (args.Contains("--lesson-sql-checks"))
+    {
+        await LessonCompletionChecks.RunAsync();
+    }
+    if (args.Contains("--puzzle-sql-checks"))
+    {
+        await PuzzleChecks.RunAsync();
+        await PuzzleCompletionChecks.RunAsync();
+    }
+    if (args.Contains("--game-sql-checks"))
+    {
+        await GameCompletionChecks.RunAsync();
+    }
+    if (args.Contains("--coding-challenge-sql-checks"))
+    {
+        await CodingChallengeSqlChecks.RunAsync();
+    }
 }
 
 // Isolated HTTP + real Identity/relational EF checks. No production settings, Gmail, or real accounts.

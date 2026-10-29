@@ -1,6 +1,8 @@
 # Gemini AI hints
 
-`POST /api/coding-challenges/activities/{activityId}/hint` accepts the student's current source code, including incomplete code. The BLL loads the challenge topic and statement from SQL Server, then sends only those fields and the code to Google's Gemini `generateContent` REST API. It does not pass test cases, hidden inputs, expected outputs, student identity, access tokens, or database details.
+`POST /api/coding-challenges/activities/{activityId}/hint` requires a UUID `requestId` and the student's current source code, including incomplete code. The frontend creates one UUID per hint action and reuses it only when retrying that same action. The backend stores each successfully generated hint and permits at most three per authenticated user and Coding Challenge Activity. Repeating a completed `requestId` returns its stored hint without another Gemini call. `GET /api/coding-challenges/activities/{activityId}/hints` returns the caller's saved hints and remaining quota.
+
+The BLL loads the challenge topic and statement from SQL Server, then sends only those fields and the current code to Google's Gemini `generateContent` REST API. It does not pass test cases, hidden inputs, expected outputs, student identity, access tokens, or database details. A Gemini failure releases the pending reservation and does not count against the three successful hints.
 
 The prompt asks Gemini to give one brief, age-appropriate Arabic learning hint and not a complete solution. Output tokens and characters are capped. Common code fences and C++ solution markers trigger a generic fallback hint. Because Gemini is generative, prompt instructions and output heuristics cannot guarantee that every possible complete solution is caught; review this behavior with the frontend and course team before exposing it to students.
 

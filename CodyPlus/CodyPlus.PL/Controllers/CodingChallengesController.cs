@@ -93,6 +93,9 @@ public class CodingChallengesController : ControllerBase
     [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType<CodingChallengeHintStatusResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<CodingChallengeHintStatusResponse>(StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<CodingChallengeHintStatusResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Hint([FromRoute] int activityId, [FromBody] CodingChallengeHintRequest request,
         CancellationToken cancellationToken)
@@ -104,6 +107,46 @@ public class CodingChallengesController : ControllerBase
             return Unauthorized();
         }
         var result = await _codingChallengeService.GetHintAsync(userId, activityId, request, cancellationToken);
+        if (result.Status is CodingChallengeActionStatus.HintLimitReached
+            or CodingChallengeActionStatus.HintGenerationInProgress
+            or CodingChallengeActionStatus.HintReservationUnavailable)
+        {
+            var status = new CodingChallengeHintStatusResponse
+            {
+                Status = result.Status.ToString(),
+                HintsUsed = result.HintsUsed ?? 0,
+                HintsRemaining = result.HintsRemaining ?? 3
+            };
+            if (result.Status == CodingChallengeActionStatus.HintLimitReached)
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests, status);
+            }
+            if (result.Status == CodingChallengeActionStatus.HintReservationUnavailable)
+            {
+                Response.Headers["Retry-After"] = "5";
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, status);
+            }
+            return Conflict(status);
+        }
+        return ToResponse(result.Status, result.Response);
+    }
+
+    [HttpGet("hints")]
+    [ProducesResponseType<CodingChallengeHintHistoryResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> GetHintHistory([FromRoute] int activityId,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var userId = GetUserId();
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+        var result = await _codingChallengeService.GetHintHistoryAsync(userId, activityId, cancellationToken);
         return ToResponse(result.Status, result.Response);
     }
 
@@ -142,6 +185,14 @@ public class CodingChallengesController : ControllerBase
         if (status == CodingChallengeActionStatus.ProviderUnavailable)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, error);
+        }
+        if (status == CodingChallengeActionStatus.HintGenerationInProgress)
+        {
+            return Conflict(error);
+        }
+        if (status == CodingChallengeActionStatus.HintLimitReached)
+        {
+            return StatusCode(StatusCodes.Status429TooManyRequests, error);
         }
         throw new InvalidOperationException("Unexpected Coding Challenge response status.");
     }
