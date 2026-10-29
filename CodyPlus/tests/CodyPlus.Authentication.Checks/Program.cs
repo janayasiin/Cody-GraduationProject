@@ -17,6 +17,16 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+if (args.Contains("--offline-achievement-api-checks", StringComparer.OrdinalIgnoreCase))
+{
+    await AchievementApiChecks.RunAsync();
+    return;
+}
+if (args.Contains("--offline-achievement-checks", StringComparer.OrdinalIgnoreCase))
+{
+    await AchievementChecks.RunAsync();
+    return;
+}
 if (args.Contains("--live-judge0", StringComparer.OrdinalIgnoreCase))
 {
     await CodingChallengeChecks.RunLiveJudge0Async();
@@ -77,6 +87,9 @@ builder.Services.AddSingleton<IEmailSender>(mail);
 builder.Services.AddScoped<ITokenService, TokenService>();
 var failAuthentication = false;
 builder.Services.AddScoped<AuthenticationService>();
+builder.Services.AddRepositories();
+builder.Services.AddScoped<CodyPlus.BLL.Services.StudentProgress.StudentProgressService>();
+builder.Services.AddScoped<CodyPlus.BLL.Services.Achievements.IAchievementService, CodyPlus.BLL.Services.Achievements.AchievementService>();
 builder.Services.AddSingleton<ConfirmationEmailResendCooldown>();
 builder.Services.AddScoped<IAuthenticationService>(sp => failAuthentication
     ? new ThrowingAuthenticationService()

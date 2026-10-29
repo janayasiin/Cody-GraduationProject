@@ -15,6 +15,8 @@ namespace CodyPlus.BLL.Services.Authentication;
 public partial class AuthenticationService : IAuthenticationService
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly CodyPlus.DAL.Repository.IUserLoginDayRepository _loginDays;
+    private readonly CodyPlus.BLL.Services.Achievements.IAchievementService _achievements;
     private readonly ApplicationDbContext _dbContext;
     private readonly ITokenService _tokenService;
     private readonly JwtOptions _jwtOptions;
@@ -26,9 +28,13 @@ public partial class AuthenticationService : IAuthenticationService
     public AuthenticationService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext,
         ITokenService tokenService, IOptions<JwtOptions> jwtOptions,
         IEmailSender emailSender, IOptions<EmailConfirmationOptions> emailConfirmationOptions,
-        ILogger<AuthenticationService> logger, ConfirmationEmailResendCooldown confirmationEmailResendCooldown)
+        ILogger<AuthenticationService> logger, ConfirmationEmailResendCooldown confirmationEmailResendCooldown,
+        CodyPlus.DAL.Repository.IUserLoginDayRepository loginDays,
+        CodyPlus.BLL.Services.Achievements.IAchievementService achievements)
     {
         _userManager = userManager;
+        _loginDays = loginDays;
+        _achievements = achievements;
         _dbContext = dbContext;
         _tokenService = tokenService;
         _jwtOptions = jwtOptions.Value;
@@ -114,30 +120,41 @@ public partial class AuthenticationService : IAuthenticationService
 
         var session = await CreateSessionAsync(user);
         // Identity shares this context: session persistence and counter reset commit together.
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        {
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+            try
+            {
+                _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
+                await _dbContext.SaveChangesAsync();
+                if (await _userManager.GetLockoutEnabledAsync(user))
+                {
+                    var resetResult = await _userManager.ResetAccessFailedCountAsync(user);
+                    if (!resetResult.Succeeded)
+                    {
+                        await transaction.RollbackAsync();
+                        _dbContext.ChangeTracker.Clear();
+                        return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
+                    }
+                }
+                await _loginDays.RecordAsync(user.Id, DateTimeOffset.UtcNow);
+                await transaction.CommitAsync();
+            }
+            catch
+            {
+                await transaction.RollbackAsync();
+                _dbContext.ChangeTracker.Clear();
+                throw;
+            }
+        }
         try
         {
-            _dbContext.RefreshTokens.Add(CreateRefreshToken(user.Id, session));
-            await _dbContext.SaveChangesAsync();
-            if (await _userManager.GetLockoutEnabledAsync(user))
-            {
-                var resetResult = await _userManager.ResetAccessFailedCountAsync(user);
-                if (!resetResult.Succeeded)
-                {
-                    await transaction.RollbackAsync();
-                    _dbContext.ChangeTracker.Clear();
-                    return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
-                }
-            }
-            await transaction.CommitAsync();
-            return new() { Session = session };
+            await _achievements.AwardEligibleAsync(user.Id);
         }
-        catch
+        catch (Exception exception)
         {
-            await transaction.RollbackAsync();
-            _dbContext.ChangeTracker.Clear();
-            throw;
+            _logger.LogError(exception, "Achievement evaluation failed after successful login; a later login or completion will retry.");
         }
+        return new() { Session = session };
     }
 
     public async Task<bool> ConfirmEmailAsync(string? userId, string? token)

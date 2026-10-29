@@ -7,6 +7,8 @@ namespace CodyPlus.DAL.Data;
 
 public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
+    public DbSet<UserAchievement> UserAchievements => Set<UserAchievement>();
+    public DbSet<UserLoginDay> UserLoginDays => Set<UserLoginDay>();
     public DbSet<PuzzleQuestion> PuzzleQuestions => Set<PuzzleQuestion>();
     public DbSet<PuzzleCodeBlock> PuzzleCodeBlocks => Set<PuzzleCodeBlock>();
     public DbSet<UserPuzzleQuestionProgress> UserPuzzleQuestionProgresses => Set<UserPuzzleQuestionProgress>();
@@ -26,6 +28,20 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+        builder.Entity<UserAchievement>(entity =>
+        {
+            entity.ToTable("UserAchievements", table => table.HasCheckConstraint("CK_UserAchievements_Code", "[Code] BETWEEN 1 AND 6"));
+            entity.Property(row => row.UserId).HasMaxLength(450).IsRequired();
+            entity.HasIndex(row => new { row.UserId, row.Code }).IsUnique();
+            entity.HasOne(row => row.User).WithMany().HasForeignKey(row => row.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<UserLoginDay>(entity =>
+        {
+            entity.ToTable("UserLoginDays");
+            entity.Property(row => row.UserId).HasMaxLength(450).IsRequired();
+            entity.HasIndex(row => new { row.UserId, row.Date }).IsUnique();
+            entity.HasOne(row => row.User).WithMany().HasForeignKey(row => row.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         builder.Entity<PuzzleQuestion>(entity =>
         {
