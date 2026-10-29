@@ -6,7 +6,7 @@ These checks exercise the committed `CodingChallengeHintRepository` and `CodingC
 
 Prerequisites:
 
-- A running **local SQL Server default instance** (not a named instance or remote server).
+- An accessible **local SQL Server default instance**, or the specific existing LocalDB instance **`(localdb)\MSSQLLocalDB`**. Other named instances, other LocalDB instances, and remote servers are rejected.
 - Windows Integrated Authentication for the current account.
 - Permission to create and drop a database on that local instance.
 - A SQL Server TLS certificate trusted by the machine. The harness requires encryption and `TrustServerCertificate=False`; it intentionally does not bypass certificate validation.
@@ -19,7 +19,15 @@ $env:CODYPLUS_HINT_SQL_CHECKS_SERVER = 'localhost'
 dotnet run --project .\tests\CodyPlus.Authentication.Checks\CodyPlus.Authentication.Checks.csproj -c Release -- --coding-challenge-hints-sql-only --allow-create-coding-challenge-hints-test-db true
 ```
 
-The selector executes before the normal checks and returns before the Authentication HTTPS harness. It runs only the hint-specific SQL tests. Without both the selector, `--allow-create-coding-challenge-hints-test-db true`, and the explicit host environment variable, the runner exits without opening a SQL connection. The accepted host must resolve to the local machine and cannot include a SQL instance name, port, protocol prefix, or connection-string syntax. The harness constructs a fresh connection string using Integrated Security, encryption, and certificate validation; it never reads `appsettings`, User Secrets, or another application's connection string.
+The selector executes before the normal checks and returns before the Authentication HTTPS harness. It runs only the hint-specific SQL tests. Without both the selector, `--allow-create-coding-challenge-hints-test-db true`, and the explicit host environment variable, the runner exits without opening a SQL connection. Targets are explicitly allowlisted local default-instance names plus `(localdb)\MSSQLLocalDB` (case-insensitive). Arbitrary instance names, ports, protocol prefixes, and connection-string syntax are rejected. The harness constructs a fresh connection string using Integrated Security, encryption, and certificate validation; it never reads `appsettings`, User Secrets, or another application's connection string.
+
+For the LocalDB option, set the following instead of `localhost` before the same SQL selector, only after execution is approved:
+
+```powershell
+$env:CODYPLUS_HINT_SQL_CHECKS_SERVER = '(localdb)\MSSQLLocalDB'
+```
+
+This selects an instance, not the application's `CodyPlusDb`. The runner still creates only a new randomly named test database. LocalDB must be accessible under the Windows identity running the checks; visibility in Visual Studio does not prove accessibility from another process context. The runner does not create or configure a LocalDB instance. Encryption and `TrustServerCertificate=False` remain mandatory for this option too: successful application connections with different trust settings do not establish compatibility. If connectivity or TLS validation fails, stop and investigate separately; do not bypass validation. LocalDB behavior tests do not verify production network/TLS configuration. The same LocalDB option is available for the separate migration-chain selector below.
 
 Every run chooses a cryptographically random database name matching `CodyPlus_HintIntegrationTest_<32 lowercase hex characters>`. It checks that the name does not already exist, creates it, and marks it as owned by this run only after `CREATE DATABASE` succeeds. Hint checks use EF `EnsureCreated` on that empty database; they do not run migrations. Cleanup runs after contexts and SQL lock transactions are disposed and drops only that exact generated name, and only when this process successfully created it. If creation succeeds but the process is forcibly terminated, the temporary database may remain; inspect and remove only the exact test database after confirming no test is running.
 
@@ -49,7 +57,7 @@ It verifies that all migrations known to the current model are applied in order 
 
 ## Offline checks
 
-Offline Coding Challenge regressions remain separately selectable and do not connect to SQL Server or enter the Authentication HTTPS harness:
+Offline Coding Challenge regressions remain separately selectable and do not connect to SQL Server or enter the Authentication HTTPS harness. They also validate accepted/rejected SQL targets and the constructed encryption/Integrated Security settings without opening a connection:
 
 ```powershell
 dotnet run --project .\tests\CodyPlus.Authentication.Checks\CodyPlus.Authentication.Checks.csproj -c Release -- --offline-coding-challenge-checks

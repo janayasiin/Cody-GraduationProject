@@ -15,6 +15,7 @@ internal static class CodingChallengeHintSqlChecks
 {
     private const string CreateDatabaseOptIn = "--allow-create-coding-challenge-hints-test-db";
     private const string ServerEnvironmentVariable = "CODYPLUS_HINT_SQL_CHECKS_SERVER";
+    private const string AllowedLocalDbInstance = @"(localdb)\MSSQLLocalDB";
     private const string DatabasePrefix = "CodyPlus_HintIntegrationTest_";
     private const string LatestHintMigration = "20261027180444_AddCodingChallengeHintHistory";
     private const string PrimaryUser = "hint-sql-primary";
@@ -88,14 +89,14 @@ internal static class CodingChallengeHintSqlChecks
     {
         if (!HasTrueOption(args, CreateDatabaseOptIn))
         {
-            Console.Error.WriteLine($"SQL checks were not run. Re-run with {CreateDatabaseOptIn} true and {ServerEnvironmentVariable} set to a local default-instance host.");
+            Console.Error.WriteLine($"SQL checks were not run. Re-run with {CreateDatabaseOptIn} true and {ServerEnvironmentVariable} set to a local default-instance host or {AllowedLocalDbInstance}.");
             return null;
         }
 
         var server = Environment.GetEnvironmentVariable(ServerEnvironmentVariable);
-        if (!IsLocalDefaultInstance(server))
+        if (!IsAllowedLocalTarget(server))
         {
-            Console.Error.WriteLine($"SQL checks were not run. {ServerEnvironmentVariable} must explicitly name this machine's local SQL Server default instance (for example localhost or .).");
+            Console.Error.WriteLine($"SQL checks were not run. {ServerEnvironmentVariable} must explicitly name this machine's local SQL Server default instance (for example localhost or .) or {AllowedLocalDbInstance}.");
             return null;
         }
 
@@ -156,7 +157,34 @@ internal static class CodingChallengeHintSqlChecks
         return false;
     }
 
-    private static bool IsLocalDefaultInstance(string? server)
+    public static void RunOfflineTargetChecks()
+    {
+        string[] allowed = [".", "localhost", "(local)", "127.0.0.1", "::1", Environment.MachineName,
+            AllowedLocalDbInstance, @"(LOCALDB)\mssqllocaldb"];
+        foreach (var target in allowed)
+        {
+            Check(IsAllowedLocalTarget(target), "approved local SQL target accepted offline");
+        }
+
+        string?[] rejected = [null, "", " ", "remote.example.invalid", @"localhost\SQLEXPRESS",
+            @"(localdb)\ProjectModels", @"(localdb)\CodyPlusLessonChecks", @"(localdb)\MSSQLLocalDBExtra",
+            @"(localdb)\.\MSSQLLocalDB", @"(localdb)\MSSQLLocalDB;Database=CodyPlusDb",
+            @"(localdb)\MSSQLLocalDB,1433", @"np:(localdb)\MSSQLLocalDB", "tcp:localhost", "localhost,1433"];
+        foreach (var target in rejected)
+        {
+            Check(!IsAllowedLocalTarget(target), "unapproved SQL target rejected offline");
+        }
+
+        foreach (var target in new[] { "localhost", AllowedLocalDbInstance })
+        {
+            var connection = new SqlConnectionStringBuilder(BuildConnectionString(target, DatabasePrefix + Guid.NewGuid().ToString("N")));
+            Check(connection.IntegratedSecurity && connection.Encrypt == SqlConnectionEncryptOption.Mandatory
+                && !connection.TrustServerCertificate && !connection.Pooling,
+                "Integrated Security, encryption and certificate validation preserved offline");
+        }
+    }
+
+    private static bool IsAllowedLocalTarget(string? server)
     {
         if (string.IsNullOrWhiteSpace(server) || server.Length > 255)
         {
@@ -164,6 +192,11 @@ internal static class CodingChallengeHintSqlChecks
         }
 
         var candidate = server.Trim();
+        if (candidate.Equals(AllowedLocalDbInstance, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         if (candidate.Contains('\\') || candidate.Contains(',') || candidate.Contains('/')
             || candidate.Contains(';') || candidate.Contains('=') || candidate.StartsWith("tcp:", StringComparison.OrdinalIgnoreCase)
             || candidate.StartsWith("np:", StringComparison.OrdinalIgnoreCase))

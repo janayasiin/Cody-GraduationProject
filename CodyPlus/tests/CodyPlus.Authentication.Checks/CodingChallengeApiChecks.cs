@@ -21,13 +21,14 @@ internal static class CodingChallengeApiChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
-        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Issuer"] = "CodingChecks",
             ["Jwt:Audience"] = "CodingChecks",
             ["Jwt:Key"] = key,
-            ["CodingChallengeRateLimits:RunPermitLimit"] = "2",
+            // One anonymous smoke request plus the existing two authorized requests.
+            ["CodingChallengeRateLimits:RunPermitLimit"] = "3",
             ["CodingChallengeRateLimits:EvaluatePermitLimit"] = "10",
             ["CodingChallengeRateLimits:HintPermitLimit"] = "10",
             ["CodingChallengeRateLimits:WindowMinutes"] = "1"
@@ -45,9 +46,9 @@ internal static class CodingChallengeApiChecks
         builder.Services.AddControllers().AddApplicationPart(typeof(CodingChallengesController).Assembly);
         await using var app = builder.Build();
         app.UseRouting();
+        app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseRateLimiter();
         app.MapControllers();
         await app.StartAsync();
         try
@@ -58,6 +59,17 @@ internal static class CodingChallengeApiChecks
                     .Features.Get<IServerAddressesFeature>()!.Addresses.Single())
             };
             const string root = "/api/coding-challenges/activities/404";
+            await JwtAuthorizationChecks.CheckRejectedTokensAsync(http, root, key,
+                "CodingChecks", "CodingChecks", () => service.Calls);
+            foreach (var suffix in new[] { "/run", "/hint", "/hints" })
+            {
+                using var request = new HttpRequestMessage(suffix == "/hints" ? HttpMethod.Get : HttpMethod.Post,
+                    root + suffix);
+                request.Content = JsonContent.Create(new { sourceCode = "synthetic", requestId = Guid.NewGuid() });
+                using var response = await http.SendAsync(request);
+                Check(response.StatusCode == HttpStatusCode.Unauthorized && service.Calls == 0,
+                    "anonymous " + suffix + " returns 401 without invoking service");
+            }
             Check((await http.GetAsync(root)).StatusCode == HttpStatusCode.Unauthorized,
                 "coding challenge GET requires authentication");
             Check((await http.PostAsJsonAsync(root + "/evaluate", new { sourceCode = "int main() {}" })).StatusCode

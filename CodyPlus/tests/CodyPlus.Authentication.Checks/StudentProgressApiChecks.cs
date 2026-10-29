@@ -21,7 +21,7 @@ internal static class StudentProgressApiChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
-        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jwt:Issuer"] = "ProgressChecks", ["Jwt:Audience"] = "ProgressChecks", ["Jwt:Key"] = key
@@ -43,6 +43,8 @@ internal static class StudentProgressApiChecks
             {
                 BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
             };
+            await JwtAuthorizationChecks.CheckRejectedTokensAsync(http, "/api/student-progress/me", key,
+                "ProgressChecks", "ProgressChecks", () => service.UserIds.Count);
             Check((await http.GetAsync("/api/student-progress/me")).StatusCode == HttpStatusCode.Unauthorized, "anonymous 401");
             Check(service.UserIds.Count == 0, "anonymous request never invokes service");
             var tokens = new TokenService(app.Services.GetRequiredService<IOptions<JwtOptions>>());
