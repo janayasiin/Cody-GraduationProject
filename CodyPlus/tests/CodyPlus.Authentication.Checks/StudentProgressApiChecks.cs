@@ -215,6 +215,45 @@ internal static class StudentProgressApiChecks
             }
             Console.WriteLine("PASS: Game POST: all outcomes, anonymous/invalid JWT 401, user isolation, route-only activity, no client completion fields, and no-store.");
 
+            const string quizCompletionRoute = "/api/student-progress/activities/137/complete-quiz";
+            Check((await http.PostAsync(quizCompletionRoute, null)).StatusCode == HttpStatusCode.Unauthorized, "Quiz anonymous POST 401");
+            foreach (var invalidToken in new[]
+            {
+                "invalid-token", Signed([]), Signed([new Claim("sub", " ")]),
+                Signed([new Claim("sub", "student-a"), new Claim("sub", "student-b")])
+            })
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, quizCompletionRoute);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", invalidToken);
+                Check((await http.SendAsync(request)).StatusCode == HttpStatusCode.Unauthorized, "Quiz invalid identity 401");
+            }
+            Check(service.QuizCompletionCalls.Count == 0, "unauthorized Quiz request never calls service");
+            foreach (var id in new[] { "student-a", "student-b" })
+            {
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                foreach (var (outcome, expected) in new[]
+                {
+                    (QuizCompletionStatus.Completed, HttpStatusCode.OK),
+                    (QuizCompletionStatus.AlreadyCompleted, HttpStatusCode.OK),
+                    (QuizCompletionStatus.ActivityNotFound, HttpStatusCode.NotFound),
+                    (QuizCompletionStatus.NotQuiz, HttpStatusCode.BadRequest),
+                    (QuizCompletionStatus.Locked, HttpStatusCode.Conflict)
+                })
+                {
+                    service.NextQuizCompletionStatus = outcome;
+                    using var request = new HttpRequestMessage(HttpMethod.Post, quizCompletionRoute + "?userId=other&xp=999");
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    request.Content = JsonContent.Create(new { userId = "other", xp = 999, completedAt = "2000-01-01", success = true });
+                    var response = await http.SendAsync(request);
+                    var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+                    Check(response.StatusCode == expected && json.GetProperty("status").GetString() == outcome.ToString()
+                        && json.EnumerateObject().Count() == 1 && response.Headers.CacheControl?.NoStore == true,
+                        "Quiz POST outcome " + outcome);
+                    Check(service.QuizCompletionCalls.Last() == (id, 137), "Quiz POST uses JWT user and route activity only");
+                }
+            }
+            Console.WriteLine("PASS: Quiz POST: all outcomes, anonymous/invalid JWT 401, user isolation, route-only activity, no client completion fields, and no-store.");
+
             // Direct controller check ensures exact CancellationToken forwarding.
             using var cancellation = new CancellationTokenSource();
             var controller = new StudentProgressController(service)
@@ -231,6 +270,8 @@ internal static class StudentProgressApiChecks
             Check(service.LastToken == cancellation.Token, "controller forwards cancellation");
             await controller.CompletePuzzle(137, cancellation.Token);
             Check(service.LastToken == cancellation.Token, "Puzzle completion forwards cancellation");
+            await controller.CompleteQuiz(137, cancellation.Token);
+            Check(service.LastToken == cancellation.Token, "Quiz completion forwards cancellation");
             await controller.CompleteGame(137, cancellation.Token);
             Check(service.LastToken == cancellation.Token, "Game completion forwards cancellation");
             await controller.CompleteLesson(137, cancellation.Token);
@@ -280,6 +321,15 @@ internal static class StudentProgressApiChecks
 
         public List<(string UserId, int ActivityId)> GameCompletionCalls { get; } = [];
         public GameCompletionStatus NextGameCompletionStatus { get; set; } = GameCompletionStatus.Completed;
+        public Task<QuizCompletionStatus> CompleteQuizAsync(string userId, int activityId, CancellationToken cancellationToken = default)
+        {
+            QuizCompletionCalls.Add((userId, activityId));
+            LastToken = cancellationToken;
+            return Task.FromResult(NextQuizCompletionStatus);
+        }
+
+        public List<(string UserId, int ActivityId)> QuizCompletionCalls { get; } = [];
+        public QuizCompletionStatus NextQuizCompletionStatus { get; set; } = QuizCompletionStatus.Completed;
         public Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId,
             CancellationToken cancellationToken = default) => Task.FromResult(CodingChallengeCompletionStatus.Completed);
         public List<string> UserIds { get; } = [];

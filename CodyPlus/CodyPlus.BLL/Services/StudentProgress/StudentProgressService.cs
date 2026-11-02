@@ -185,6 +185,42 @@ public class StudentProgressService : IStudentProgressService
         return GameCompletionStatus.Completed;
     }
 
+    public async Task<QuizCompletionStatus> CompleteQuizAsync(string userId, int activityId, CancellationToken cancellationToken = default)
+    {
+        var progress = await GetProgressAsync(userId, cancellationToken);
+        var activity = progress.Stages.SelectMany(stage => stage.Activities)
+            .SingleOrDefault(activity => activity.ActivityId == activityId);
+        if (activity == null)
+        {
+            return QuizCompletionStatus.ActivityNotFound;
+        }
+        if (activity.Type != ActivityType.Quiz)
+        {
+            return QuizCompletionStatus.NotQuiz;
+        }
+        if (activity.IsCompleted)
+        {
+            return QuizCompletionStatus.AlreadyCompleted;
+        }
+        if (!activity.IsUnlocked)
+        {
+            return QuizCompletionStatus.Locked;
+        }
+
+        var created = await _userActivityProgressRepository.TryCreateAsync(new UserActivityProgress
+        {
+            UserId = userId,
+            ActivityId = activityId,
+            CompletedAt = DateTimeOffset.UtcNow
+        }, cancellationToken);
+        if (!created)
+        {
+            return QuizCompletionStatus.AlreadyCompleted;
+        }
+
+        return QuizCompletionStatus.Completed;
+    }
+
     public async Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId,
         CancellationToken cancellationToken = default)
     {
