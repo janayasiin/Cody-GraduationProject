@@ -1,0 +1,16 @@
+[
+{
+  "topic": "C++ Conditions - if and else",
+  "stageOrder": 3,
+  "problemStatement": "Cody has 70 points. If the points are greater than or equal to 50, print Gold; otherwise print Bronze. Use an int value of 70 and an if/else condition comparing it with 50.",
+  "testCases": [
+    {
+      "isHidden": false,
+      "input": "",
+      "expectedOutput": "Gold",
+      "order": 1
+    }
+  ],
+  "starterCode": "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}"
+}
+]

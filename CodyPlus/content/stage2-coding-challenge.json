@@ -1,0 +1,16 @@
+[
+  {
+    "stageOrder": 2,
+    "topic": "C++ Variables and Arithmetic - Rectangle Area",
+    "problemStatement": "التحدي الثاني: احسب مساحة حديقة كودي!\n\nيريد كودي زراعة حديقة مستطيلة، طولها 6 أمتار وعرضها 4 أمتار. اكتب برنامجًا يحسب مساحة الحديقة ويطبعها.\n\nالمطلوب:\n\n- عرّف متغيّرًا من نوع int باسم length وأعطه القيمة 6.\n- عرّف متغيّرًا من نوع int باسم width وأعطه القيمة 4.\n- احسب المساحة بضرب length في width، وخزّن الناتج في متغيّر من نوع int باسم area.\n- اطبع قيمة area فقط باستخدام cout دون نص إضافي.\n\nتذكّر: مساحة المستطيل = الطول × العرض.\n\nالإخراج المتوقع:\n24",
+    "starterCode": "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n\n    return 0;\n}",
+    "testCases": [
+      {
+        "order": 1,
+        "input": "",
+        "expectedOutput": "24",
+        "isHidden": false
+      }
+    ]
+  }
+]

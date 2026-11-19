@@ -54,6 +54,16 @@ public class AchievementProgressService : IStudentProgressService
         return result;
     }
 
+    public async Task<QuizCompletionStatus> CompleteQuizAsync(string userId, int activityId, CancellationToken cancellationToken = default)
+    {
+        var result = await _inner.CompleteQuizAsync(userId, activityId, cancellationToken);
+        if (result is QuizCompletionStatus.Completed or QuizCompletionStatus.AlreadyCompleted)
+        {
+            await AwardAsync(userId);
+        }
+        return result;
+    }
+
     public async Task<CodingChallengeCompletionStatus> CompleteCodingChallengeAsync(string userId, int activityId,
         CancellationToken cancellationToken = default)
     {

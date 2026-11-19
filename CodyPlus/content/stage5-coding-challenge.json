@@ -1,0 +1,16 @@
+[
+{
+  "topic": "C++ Arrays - Accessing Elements",
+  "stageOrder": 5,
+  "problemStatement": "Create an integer array containing 5, 10, 15, 20, 25 and print its third element using array indexing.",
+  "testCases": [
+    {
+      "isHidden": false,
+      "input": "",
+      "expectedOutput": "15",
+      "order": 1
+    }
+  ],
+  "starterCode": "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}"
+}
+]

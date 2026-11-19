@@ -1,0 +1,16 @@
+[
+  {
+    "stageOrder": 1,
+    "topic": "C++ Basics - Printing with cout",
+    "problemStatement": "التحدي الأول: أول برنامج إلي! 🚀\n\nجاهز تكتب أول كود بإيدك؟\n\nاكتب برنامجًا بلغة C++ باستخدام الأمر cout لطباعة العبارة التالية على الشاشة:\n\nHello CodyPlus!\n\nانتبه:\n- اطبع العبارة تمامًا كما هي، مع مراعاة الأحرف الكبيرة والصغيرة والمسافة بين الكلمات وعلامة التعجب !.\n- يمكنك إضافة سطر جديد في النهاية باستخدام endl أو \\n.",
+    "starterCode": "#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write your code here\n\n    return 0;\n}",
+    "testCases": [
+      {
+        "order": 1,
+        "input": "",
+        "expectedOutput": "Hello CodyPlus!",
+        "isHidden": false
+      }
+    ]
+  }
+]

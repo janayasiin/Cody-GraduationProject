@@ -65,6 +65,7 @@ public class CodingChallengesController : ControllerBase
     [EnableRateLimiting(CodingChallengeRateLimitExtensions.EvaluatePolicy)]
     [RequestSizeLimit(131072)]
     [ProducesResponseType<CodingChallengeEvaluationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<CodingChallengeEvaluationResponse>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<CodingChallengeStatusResponse>(StatusCodes.Status404NotFound)]
@@ -162,6 +163,10 @@ public class CodingChallengesController : ControllerBase
 
     private IActionResult ToResponse<T>(CodingChallengeActionStatus status, T? response)
     {
+        if (status == CodingChallengeActionStatus.StructuralInconclusive)
+        {
+            return UnprocessableEntity(response);
+        }
         if (response != null && status is CodingChallengeActionStatus.Success
             or CodingChallengeActionStatus.CompilationError or CodingChallengeActionStatus.RuntimeError
             or CodingChallengeActionStatus.TimeLimitExceeded or CodingChallengeActionStatus.Rejected

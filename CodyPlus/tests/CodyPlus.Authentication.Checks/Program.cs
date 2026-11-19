@@ -20,6 +20,23 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--coding-challenge-content-json-only", StringComparer.OrdinalIgnoreCase))
+    {
+        CodingChallengeChecks.RunContentJsonOnly();
+        return;
+    }
+    if (args.Contains("--offline-quiz-service-checks", StringComparer.OrdinalIgnoreCase)
+        || args.Contains("--offline-quiz-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await StudentProgressChecks.RunAsync();
+        await QuizCompletionChecks.RunAsync();
+        await AchievementChecks.RunAsync();
+        if (args.Contains("--offline-quiz-checks", StringComparer.OrdinalIgnoreCase))
+        {
+            await StudentProgressApiChecks.RunAsync();
+        }
+        return;
+    }
     if (args.Contains("--offline-leaderboard-checks", StringComparer.OrdinalIgnoreCase))
     {
         await LeaderboardChecks.RunAsync();
@@ -91,6 +108,7 @@ if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
     }
 
     await StudentProgressChecks.RunAsync();
+    await QuizCompletionChecks.RunAsync();
     await StudentProgressApiChecks.RunAsync();
     await CodingChallengeChecks.RunAsync();
     await CodingChallengeApiChecks.RunAsync();

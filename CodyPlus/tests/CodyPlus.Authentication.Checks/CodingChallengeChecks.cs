@@ -6,6 +6,7 @@ using System.Text.Json;
 using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.BLL.Mapping;
 using CodyPlus.BLL.Services.CodingChallenges;
+using CodyPlus.BLL.Services.CodingChallenges.Advisory;
 using CodyPlus.BLL.Services.StudentProgress;
 using CodyPlus.DAL.Data;
 using CodyPlus.DAL.DTOs.CodingChallenges;
@@ -24,7 +25,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Data.Sqlite;
 
-internal static class CodingChallengeChecks
+internal static partial class CodingChallengeChecks
 {
     public static async Task RunLiveJudge0Async()
     {
@@ -916,14 +917,16 @@ internal static class CodingChallengeChecks
             builder.Services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();
             builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
             builder.Services.AddScoped<ICodingChallengeService, CodingChallengeService>();
-            builder.Services.Configure<Judge0Options>(_ => { });
+            builder.Services.AddCodingChallengeIntegrations(builder.Configuration);
             builder.Services.AddSingleton<IJudge0Client, FakeJudge0Client>();
             builder.Services.AddSingleton<IGeminiHintClient, FakeGeminiClient>();
             builder.Services.AddControllers().AddApplicationPart(typeof(CodingChallengesController).Assembly);
             app = builder.Build();
 
             const string userId = "offline-coding-challenge-student";
+            const string stage2UserId = "offline-advisory-student";
             int targetActivityId;
+            int stage2ActivityId;
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -998,7 +1001,25 @@ internal static class CodingChallengeChecks
                     .Single(activity => activity.ActivityId == targetActivityId);
                 Check(targetProgress.IsUnlocked && !targetProgress.IsCompleted,
                     "real Student Progress service unlocks the target activity for the fixture user");
+
+                var stage2 = stages.Single(stage => stage.Order == 2);
+                var stage2Target = stage2.Activities.Single(activity => activity.Type == ActivityType.CodingChallenge);
+                stage2ActivityId = stage2Target.Id;
+                db.Users.Add(new ApplicationUser { Id = stage2UserId, UserName = stage2UserId });
+                db.CodingChallenges.Add(new CodingChallenge
+                {
+                    ActivityId = stage2ActivityId,
+                    Topic = "Synthetic rectangle",
+                    ProblemStatement = "Print the area.",
+                    TestCases = [new CodingChallengeTestCase { Order = 1, Input = "rectangle", ExpectedOutput = "out:rectangle" }]
+                });
+                db.UserActivityProgresses.AddRange(stages.Single(stage => stage.Order == 1).Activities
+                    .Concat(stage2.Activities.Where(activity => activity.Order < stage2Target.Order))
+                    .Select(activity => new UserActivityProgress { UserId = stage2UserId, ActivityId = activity.Id }));
+                await db.SaveChangesAsync();
             }
+            builder.Configuration[$"{CodingChallengeAdvisoryOptions.SectionName}:MandatoryEnabled"] = "true";
+            builder.Configuration[$"{CodingChallengeAdvisoryOptions.SectionName}:Stage2ActivityId"] = stage2ActivityId.ToString();
 
             app.UseRouting();
             app.UseRateLimiter();
@@ -1037,6 +1058,38 @@ internal static class CodingChallengeChecks
             Check(missingResponse.StatusCode == HttpStatusCode.NotFound
                 && missingStatus == CodingChallengeActionStatus.ActivityNotFound.ToString(),
                 "offline GET returns safe ActivityNotFound status for an unknown catalog activity");
+
+            var stage2Token = new TokenService(Options.Create(jwtOptions)).CreateAccessToken(
+                new ApplicationUser
+                {
+                    Id = stage2UserId, UserName = stage2UserId, Email = "validation-student@example.invalid"
+                }, ["User"]).AccessToken;
+            var evaluatePath = $"/api/coding-challenges/activities/{stage2ActivityId}/evaluate";
+            const string prefix = "#include <iostream>\nint main(){int length=6,width=4;";
+            const string correct = prefix + "int x=length, y=width, area=x*y; std::cout<<area;}";
+            using var anonymous = await http.PostAsJsonAsync(evaluatePath, new { sourceCode = correct });
+            Check(anonymous.StatusCode == HttpStatusCode.Unauthorized, "mandatory Stage 2 still requires authentication");
+
+            var submissions = new (string Source, HttpStatusCode Code, string Status, string? Completion)[]
+            {
+                ("#include <iostream>\nint main(){std::cout<<24;}", HttpStatusCode.OK, "Rejected", "Rejected"),
+                (prefix + "int area=length*width; if(true) std::cout<<area;}", HttpStatusCode.UnprocessableEntity, "StructuralInconclusive", null),
+                (correct, HttpStatusCode.OK, "Completed", "Completed"),
+                (correct, HttpStatusCode.OK, "AlreadyCompleted", "AlreadyCompleted")
+            };
+            foreach (var submission in submissions)
+            {
+                using var evaluate = new HttpRequestMessage(HttpMethod.Post, evaluatePath);
+                evaluate.Headers.Authorization = new AuthenticationHeaderValue("Bearer", stage2Token);
+                evaluate.Content = JsonContent.Create(new { sourceCode = submission.Source });
+                using var evaluation = await http.SendAsync(evaluate);
+                using var payload = JsonDocument.Parse(await evaluation.Content.ReadAsStringAsync());
+                var root = payload.RootElement;
+                Check(evaluation.StatusCode == submission.Code && root.EnumerateObject().Count() == 2 &&
+                    root.GetProperty("status").GetString() == submission.Status &&
+                    root.GetProperty("completionStatus").GetString() == submission.Completion,
+                    $"authenticated Stage 2 Evaluate returns HTTP {(int)submission.Code} with the exact {submission.Status} body");
+            }
         }
         finally
         {
@@ -1054,8 +1107,82 @@ internal static class CodingChallengeChecks
         }
     }
 
+    public static void RunContentJsonOnly()
+    {
+        var root = FindProjectRoot();
+        var expected = new (int StageOrder, string Topic, string? ProblemStatement, string? StarterCode, string Output)[]
+        {
+            (1, "C++ Basics - Printing with cout", null, null, "Hello CodyPlus!"),
+            (2, "C++ Variables and Arithmetic - Rectangle Area", null, null, "24"),
+            (3, "C++ Conditions - if and else",
+                "Cody has 70 points. If the points are greater than or equal to 50, print Gold; otherwise print Bronze. Use an int value of 70 and an if/else condition comparing it with 50.",
+                "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}", "Gold"),
+            (4, "C++ Loops - for",
+                "Cody has five treasure chests. Use a real for loop to print Gold five times, each on a separate line.",
+                "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}",
+                "Gold\nGold\nGold\nGold\nGold"),
+            (5, "C++ Arrays - Accessing Elements",
+                "Create an integer array containing 5, 10, 15, 20, 25 and print its third element using array indexing.",
+                "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}", "15")
+        };
+
+        foreach (var item in expected)
+        {
+            var path = Path.Combine(root, "content", $"stage{item.StageOrder}-coding-challenge.json");
+            var bytes = File.ReadAllBytes(path);
+            Check(bytes.Length <= 4 * 1024 * 1024, $"Stage {item.StageOrder} JSON meets the import size limit");
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 32 });
+            var records = document.RootElement;
+            Check(records.ValueKind == JsonValueKind.Array && records.GetArrayLength() == 1,
+                $"Stage {item.StageOrder} file has exactly one importer-compatible array record");
+            var challenge = records[0];
+            Check(challenge.EnumerateObject().Select(property => property.Name).OrderBy(name => name, StringComparer.Ordinal)
+                .SequenceEqual(new[] { "problemStatement", "stageOrder", "starterCode", "testCases", "topic" }),
+                $"Stage {item.StageOrder} challenge fields are unchanged");
+            Check(challenge.GetProperty("stageOrder").GetInt32() == item.StageOrder,
+                $"Stage {item.StageOrder} stageOrder is unchanged");
+            Check(challenge.GetProperty("topic").GetString() == item.Topic,
+                $"Stage {item.StageOrder} topic is unchanged");
+            var statement = challenge.GetProperty("problemStatement").GetString();
+            Check(!string.IsNullOrWhiteSpace(statement) && statement.Length <= 12_000,
+                $"Stage {item.StageOrder} statement meets importer requirements");
+            if (item.ProblemStatement != null)
+                Check(statement == item.ProblemStatement, $"Stage {item.StageOrder} problem statement is unchanged");
+            var starter = challenge.GetProperty("starterCode");
+            Check(starter.ValueKind == JsonValueKind.String && starter.GetString()!.Length <= 20_000,
+                $"Stage {item.StageOrder} starter code meets importer requirements");
+            if (item.StarterCode != null)
+                Check(starter.GetString() == item.StarterCode, $"Stage {item.StageOrder} starter code is unchanged");
+
+            var cases = challenge.GetProperty("testCases");
+            Check(cases.ValueKind == JsonValueKind.Array && cases.GetArrayLength() is >= 1 and <= 20,
+                $"Stage {item.StageOrder} has a valid test-case array");
+            var testCaseOrder = 1;
+            foreach (var testCase in cases.EnumerateArray())
+            {
+                Check(testCase.GetProperty("order").GetInt32() == testCaseOrder++,
+                    $"Stage {item.StageOrder} test-case order is consecutive");
+                Check(testCase.GetProperty("isHidden").ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    $"Stage {item.StageOrder} isHidden is Boolean");
+                Check(testCase.GetProperty("isHidden").ValueKind == JsonValueKind.False,
+                    $"Stage {item.StageOrder} test case remains public");
+                var input = testCase.GetProperty("input").GetString();
+                var output = testCase.GetProperty("expectedOutput").GetString();
+                Check(input != null && input.Length <= 4_000, $"Stage {item.StageOrder} input meets importer requirements");
+                Check(output != null && output.Length <= 10_000, $"Stage {item.StageOrder} expected output meets importer requirements");
+                if (cases.GetArrayLength() == 1)
+                    Check(output == item.Output && input == string.Empty && testCase.GetProperty("order").GetInt32() == 1,
+                        $"Stage {item.StageOrder} test data is unchanged");
+            }
+            Console.WriteLine($"PASS: Stage {item.StageOrder} Coding Challenge JSON importer contract");
+        }
+    }
+
     public static async Task RunAsync()
     {
+        CheckStage3ConditionsValidator();
+        CheckStage4LoopsValidator();
+        CheckStage5ArraysValidator();
         MapsterConfig.RegisterMappings();
         await RunGetApiIntegrationAsync();
         var path = Path.Combine(Path.GetTempPath(), $"CodyPlus-coding-{Guid.NewGuid():N}.db");
@@ -1132,6 +1259,7 @@ internal static class CodingChallengeChecks
             var progressService = new StudentProgressService(new StageRepository(setup), new UserActivityProgressRepository(setup));
             var service = new CodingChallengeService(new CodingChallengeRepository(setup), new CodingChallengeHintRepository(setup), progressService,
                 judge, gemini, Options.Create(new Judge0Options()));
+            await CheckAdvisoryAsync(setup, activities, challengeActivities);
 
             var retrieval = await service.GetAsync("student", firstChallenge.Id, default);
             Check(retrieval.Status == CodingChallengeActionStatus.Success
@@ -1461,6 +1589,30 @@ internal static class CodingChallengeChecks
             });
             Check(await db.CodingChallenges.CountAsync() == 1,
                 "importer refuses adding content after activity completion and preserves existing rows");
+
+            var completion = await db.UserActivityProgresses.SingleAsync(row => row.ActivityId == secondActivityId);
+            db.UserActivityProgresses.Remove(completion);
+            await db.SaveChangesAsync();
+
+            var stage2Path = Path.Combine(FindProjectRoot(), "content", "stage2-coding-challenge.json");
+            var repository = new CodingChallengeRepository(db);
+            for (var import = 0; import < 2; import++)
+            {
+                await using var input = File.OpenRead(stage2Path);
+                await importer.ImportAsync(input, default);
+            }
+            var rectangle = await repository.GetByActivityIdAsync(secondActivityId);
+            Check(rectangle?.Topic == "C++ Variables and Arithmetic - Rectangle Area"
+                && rectangle.ProblemStatement.StartsWith("التحدي الثاني: احسب مساحة حديقة كودي!", StringComparison.Ordinal)
+                && rectangle.ProblemStatement.EndsWith("الإخراج المتوقع:\n24", StringComparison.Ordinal)
+                && rectangle.StarterCode == "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n\n    return 0;\n}",
+                "approved Stage 2 content persists against the catalog activity with Arabic text and unsolved starter code");
+            Check(rectangle!.TestCases.Single() is { Order: 1, Input: "", ExpectedOutput: "24", IsHidden: false }
+                && await db.CodingChallenges.CountAsync() == 2
+                && await db.CodingChallengeTestCases.CountAsync() == 2
+                && (await repository.GetByActivityIdAsync(expectedId)) is { Topic: "Variables", ProblemStatement: "Add two values." }
+                    firstChallenge && firstChallenge.TestCases.Single() is { Input: "2 3", ExpectedOutput: "5" },
+                "approved Stage 2 import is idempotent, preserves exact test data and leaves Stage 1 content intact");
         }
         finally
         {

@@ -129,6 +129,43 @@ public class StudentProgressController : ControllerBase
         throw new InvalidOperationException("Unexpected Game completion status.");
     }
 
+    [HttpPost("activities/{activityId:int}/complete-quiz")]
+    [ProducesResponseType<QuizCompletionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<QuizCompletionResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<QuizCompletionResponse>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<QuizCompletionResponse>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CompleteQuiz([FromRoute] int activityId, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var subjects = User.FindAll(JwtRegisteredClaimNames.Sub).ToList();
+        if (subjects.Count != 1 || string.IsNullOrWhiteSpace(subjects[0].Value))
+        {
+            return Unauthorized();
+        }
+
+        var status = await _studentProgressService.CompleteQuizAsync(subjects[0].Value, activityId, cancellationToken);
+        var response = new QuizCompletionResponse { Status = status.ToString() };
+        if (status == QuizCompletionStatus.Completed || status == QuizCompletionStatus.AlreadyCompleted)
+        {
+            return Ok(response);
+        }
+        if (status == QuizCompletionStatus.ActivityNotFound)
+        {
+            return NotFound(response);
+        }
+        if (status == QuizCompletionStatus.NotQuiz)
+        {
+            return BadRequest(response);
+        }
+        if (status == QuizCompletionStatus.Locked)
+        {
+            return Conflict(response);
+        }
+
+        throw new InvalidOperationException("Unexpected Quiz completion status.");
+    }
+
     [HttpGet("me")]
     [ProducesResponseType<StudentProgressResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
