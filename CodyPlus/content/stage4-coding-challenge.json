@@ -1,0 +1,16 @@
+[
+{
+  "topic": "C++ Loops - for",
+  "stageOrder": 4,
+  "problemStatement": "Cody has five treasure chests. Use a real for loop to print Gold five times, each on a separate line.",
+  "testCases": [
+    {
+      "isHidden": false,
+      "input": "",
+      "expectedOutput": "Gold\nGold\nGold\nGold\nGold",
+      "order": 1
+    }
+  ],
+  "starterCode": "#include <iostream>\nusing namespace std;\n\nint main() {\n    // اكتب الكود هنا\n    return 0;\n}"
+}
+]

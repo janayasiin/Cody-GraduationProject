@@ -20,6 +20,11 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--coding-challenge-content-json-only", StringComparer.OrdinalIgnoreCase))
+    {
+        CodingChallengeChecks.RunContentJsonOnly();
+        return;
+    }
     if (args.Contains("--offline-quiz-service-checks", StringComparer.OrdinalIgnoreCase)
         || args.Contains("--offline-quiz-checks", StringComparer.OrdinalIgnoreCase))
     {

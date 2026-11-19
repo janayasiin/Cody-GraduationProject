@@ -1,9 +1,11 @@
 using CodyPlus.BLL.Services.StudentProgress;
+using CodyPlus.BLL.Services.CodingChallenges.Advisory;
 using CodyPlus.DAL.DTOs.CodingChallenges;
 using CodyPlus.DAL.DTOs.StudentProgress;
 using CodyPlus.DAL.Models;
 using CodyPlus.DAL.Repository;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace CodyPlus.BLL.Services.CodingChallenges;
 
@@ -15,11 +17,17 @@ public sealed class CodingChallengeService : ICodingChallengeService
     private readonly IJudge0Client _judge0Client;
     private readonly IGeminiHintClient _geminiHintClient;
     private readonly Judge0Options _judge0Options;
+    private readonly CodingChallengeAdvisoryOptions? _advisoryOptions;
+    private readonly ICodingChallengeAdvisoryValidator? _advisoryValidator;
+    private readonly ILogger<CodingChallengeService>? _logger;
 
     public CodingChallengeService(ICodingChallengeRepository codingChallengeRepository,
         ICodingChallengeHintRepository codingChallengeHintRepository,
         IStudentProgressService studentProgressService, IJudge0Client judge0Client,
-        IGeminiHintClient geminiHintClient, IOptions<Judge0Options> judge0Options)
+        IGeminiHintClient geminiHintClient, IOptions<Judge0Options> judge0Options,
+        IOptions<CodingChallengeAdvisoryOptions>? advisoryOptions = null,
+        ICodingChallengeAdvisoryValidator? advisoryValidator = null,
+        ILogger<CodingChallengeService>? logger = null)
     {
         _codingChallengeRepository = codingChallengeRepository;
         _codingChallengeHintRepository = codingChallengeHintRepository;
@@ -27,6 +35,9 @@ public sealed class CodingChallengeService : ICodingChallengeService
         _judge0Client = judge0Client;
         _geminiHintClient = geminiHintClient;
         _judge0Options = judge0Options.Value;
+        _advisoryOptions = advisoryOptions?.Value;
+        _advisoryValidator = advisoryValidator;
+        _logger = logger;
     }
 
     public async Task<CodingChallengeResult<CodingChallengeResponse>> GetAsync(string userId, int activityId,
@@ -128,6 +139,27 @@ public sealed class CodingChallengeService : ICodingChallengeService
         {
             return Result<CodingChallengeEvaluationResponse>(CodingChallengeActionStatus.InvalidRequest);
         }
+        var mappedActivityId = access.StageOrder switch
+        {
+            2 => _advisoryOptions?.Stage2ActivityId,
+            3 => _advisoryOptions?.Stage3ActivityId,
+            4 => _advisoryOptions?.Stage4ActivityId,
+            5 => _advisoryOptions?.Stage5ActivityId,
+            _ => null
+        };
+        var isMappedChallenge = mappedActivityId == activityId;
+        var requiresStructure = access.StageOrder switch
+        {
+            2 => _advisoryOptions?.MandatoryEnabled == true,
+            3 => _advisoryOptions?.Stage3MandatoryEnabled == true,
+            4 => _advisoryOptions?.Stage4MandatoryEnabled == true,
+            5 => _advisoryOptions?.Stage5MandatoryEnabled == true,
+            _ => false
+        };
+        if (requiresStructure && !isMappedChallenge)
+        {
+            return Result<CodingChallengeEvaluationResponse>(CodingChallengeActionStatus.NotConfigured);
+        }
         var challenge = await _codingChallengeRepository.GetByActivityIdAsync(activityId, cancellationToken);
         if (challenge == null || !HasValidTestCases(challenge))
         {
@@ -161,6 +193,21 @@ public sealed class CodingChallengeService : ICodingChallengeService
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return Result<CodingChallengeEvaluationResponse>(CodingChallengeActionStatus.ProviderUnavailable);
+        }
+
+        if (isMappedChallenge && (requiresStructure || _advisoryOptions?.Enabled == true))
+        {
+            var verdict = AnalyzeStage(access.StageOrder, request.SourceCode, cancellationToken);
+            if (requiresStructure && verdict != CodingChallengeAdvisoryVerdict.Accepted)
+            {
+                return verdict == CodingChallengeAdvisoryVerdict.Rejected
+                    ? EvaluationResult(CodingChallengeActionStatus.Rejected, "Rejected")
+                    : new CodingChallengeResult<CodingChallengeEvaluationResponse>
+                    {
+                        Status = CodingChallengeActionStatus.StructuralInconclusive,
+                        Response = new() { Status = nameof(CodingChallengeActionStatus.StructuralInconclusive) }
+                    };
+            }
         }
 
         var completion = await _studentProgressService.CompleteCodingChallengeAsync(userId, activityId, cancellationToken);
@@ -348,30 +395,73 @@ public sealed class CodingChallengeService : ICodingChallengeService
         };
     }
 
-    private async Task<(CodingChallengeActionStatus Status, ActivityProgressResponse? Activity)> CheckAccessAsync(
+    private CodingChallengeAdvisoryVerdict AnalyzeStage(int stageOrder, string sourceCode, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_advisoryValidator is null)
+        {
+            return CodingChallengeAdvisoryVerdict.Inconclusive;
+        }
+
+        var category = "Analyzed";
+        CodingChallengeAdvisoryVerdict verdict;
+        try
+        {
+            verdict = stageOrder switch
+            {
+                2 => _advisoryValidator.Analyze(sourceCode, cancellationToken),
+                3 => Stage3ConditionsValidator.Analyze(sourceCode, cancellationToken),
+                4 => Stage4LoopsValidator.Analyze(sourceCode, cancellationToken),
+                5 => Stage5ArraysValidator.Analyze(sourceCode, cancellationToken),
+                _ => CodingChallengeAdvisoryVerdict.Inconclusive
+            };
+        }
+        catch (Exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            verdict = CodingChallengeAdvisoryVerdict.Inconclusive;
+            category = "AnalyzerError";
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+
+        try
+        {
+            _logger?.LogDebug("Stage 2 advisory validation: {Verdict} ({Category})", verdict, category);
+        }
+        catch (Exception)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Diagnostic sinks must not change grading.
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return verdict;
+    }
+
+    private async Task<(CodingChallengeActionStatus Status, ActivityProgressResponse? Activity, int StageOrder)> CheckAccessAsync(
         string userId, int activityId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         var progress = await _studentProgressService.GetProgressAsync(userId, cancellationToken);
-        var activity = progress.Stages.SelectMany(stage => stage.Activities)
-            .SingleOrDefault(item => item.ActivityId == activityId);
+        var (activity, stageOrder) = progress.Stages
+            .SelectMany(stage => stage.Activities, (stage, item) => (Activity: item, StageOrder: stage.Order))
+            .SingleOrDefault(item => item.Activity.ActivityId == activityId);
         if (activity == null)
         {
-            return (CodingChallengeActionStatus.ActivityNotFound, null);
+            return (CodingChallengeActionStatus.ActivityNotFound, null, 0);
         }
         if (activity.Type != ActivityType.CodingChallenge)
         {
-            return (CodingChallengeActionStatus.NotCodingChallenge, activity);
+            return (CodingChallengeActionStatus.NotCodingChallenge, activity, stageOrder);
         }
         if (!activity.IsUnlocked)
         {
-            return (CodingChallengeActionStatus.Locked, activity);
+            return (CodingChallengeActionStatus.Locked, activity, stageOrder);
         }
         if (activity.XpReward != 25)
         {
             throw new InvalidOperationException("The Coding Challenge activity reward is incorrectly configured.");
         }
-        return (CodingChallengeActionStatus.Success, activity);
+        return (CodingChallengeActionStatus.Success, activity, stageOrder);
     }
 
     private bool IsValidSource(string sourceCode)

@@ -1,4 +1,5 @@
 using CodyPlus.BLL.Services.CodingChallenges;
+using CodyPlus.BLL.Services.CodingChallenges.Advisory;
 
 namespace CodyPlus.PL.Extensions;
 
@@ -7,6 +8,10 @@ public static class CodingChallengeExtensions
     public static IServiceCollection AddCodingChallengeIntegrations(this IServiceCollection services,
         IConfiguration configuration)
     {
+        services.AddOptions<CodingChallengeAdvisoryOptions>()
+            .Bind(configuration.GetSection(CodingChallengeAdvisoryOptions.SectionName));
+        services.AddSingleton<ICodingChallengeAdvisoryValidator, Stage2CodingChallengeAdvisoryValidator>();
+
         services.AddOptions<Judge0Options>()
             .Bind(configuration.GetSection(Judge0Options.SectionName))
             .Validate(options => Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var uri)

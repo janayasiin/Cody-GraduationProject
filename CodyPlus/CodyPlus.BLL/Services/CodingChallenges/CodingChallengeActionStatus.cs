@@ -17,7 +17,8 @@ public enum CodingChallengeActionStatus
     AlreadyCompleted,
     HintLimitReached,
     HintGenerationInProgress,
-    HintReservationUnavailable
+    HintReservationUnavailable,
+    StructuralInconclusive
 }
 
 public sealed class CodingChallengeResult<T>
