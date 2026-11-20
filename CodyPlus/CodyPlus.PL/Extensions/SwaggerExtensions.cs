@@ -1,5 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
+using CodyPlus.PL.Controllers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace CodyPlus.PL.Extensions;
 
@@ -33,6 +36,23 @@ public static class SwaggerExtensions
                     }];
                 }
                 return Task.CompletedTask;
+            });
+            options.AddOperationTransformer(async (operation, context, cancellationToken) =>
+            {
+                // Create has two existing 400 formats: a business status object and MVC validation details.
+                if (context.Description.ActionDescriptor is ControllerActionDescriptor action
+                    && action.ControllerTypeInfo.AsType() == typeof(AdminStudentsController)
+                    && action.MethodInfo.Name == nameof(AdminStudentsController.Create)
+                    && operation.Responses?.TryGetValue("400", out var response) == true
+                    && response is OpenApiResponse documentedResponse)
+                {
+                    documentedResponse.Content ??= new Dictionary<string, OpenApiMediaType>();
+                    documentedResponse.Content["application/problem+json"] = new OpenApiMediaType
+                    {
+                        Schema = await context.GetOrCreateSchemaAsync(typeof(ValidationProblemDetails),
+                            cancellationToken: cancellationToken)
+                    };
+                }
             });
         });
         return services;

@@ -27,7 +27,8 @@ public static class AdminAccountSeedData
                 UserName = email,
                 Email = email,
                 FullName = fullName,
-                EmailConfirmed = true
+                EmailConfirmed = true,
+                CreatedAt = DateTimeOffset.UtcNow
             };
 
             var createResult = await userManager.CreateAsync(admin, password);

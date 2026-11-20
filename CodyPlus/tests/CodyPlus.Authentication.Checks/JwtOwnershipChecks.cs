@@ -40,6 +40,7 @@ internal static class JwtOwnershipChecks
         builder.Services.AddJwtAuthentication(builder.Configuration);
         builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
         builder.Services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(connection));
+        builder.Services.AddIdentityServices();
         builder.Services.AddScoped<IStageRepository, StageRepository>();
         builder.Services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
         builder.Services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
@@ -60,8 +61,8 @@ internal static class JwtOwnershipChecks
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             await db.Database.EnsureCreatedAsync();
-            db.Users.AddRange(new ApplicationUser { Id = "a", UserName = "a" },
-                new ApplicationUser { Id = "b", UserName = "b" });
+            db.Users.AddRange(new ApplicationUser { Id = "a", UserName = "a", Email = "a@example.invalid", SecurityStamp = "stamp-a" },
+                new ApplicationUser { Id = "b", UserName = "b", Email = "b@example.invalid", SecurityStamp = "stamp-b" });
             var stages = new List<Stage>();
             int[] rewards = [10, 15, 20, 25, 30];
             for (var order = 1; order <= 5; order++)
@@ -114,7 +115,8 @@ internal static class JwtOwnershipChecks
             using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
                 .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
             string Token(string user, string role = "User") => new TokenService(Options.Create(options))
-                .CreateAccessToken(new ApplicationUser { Id = user, Email = user + "@example.invalid" }, [role]).AccessToken;
+                .CreateAccessToken(new ApplicationUser { Id = user, Email = user + "@example.invalid",
+                    SecurityStamp = user == "a" ? "stamp-a" : "stamp-b" }, [role]).AccessToken;
             async Task<HttpResponseMessage> Send(HttpMethod method, string route, string user, object? body = null, string role = "User")
             {
                 using var request = new HttpRequestMessage(method, route);

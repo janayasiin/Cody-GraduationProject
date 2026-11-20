@@ -44,6 +44,7 @@ internal static class AccountChecks
         builder.Services.AddProblemDetails();
         builder.Services.AddControllers().AddApplicationPart(typeof(AccountController).Assembly);
         await using var app = builder.Build();
+        var securityStamps = new Dictionary<string, string?>();
         string? originalHash;
         string? originalStamp;
         string? originalUsername;
@@ -62,6 +63,8 @@ internal static class AccountChecks
                 Check((await manager.AddToRoleAsync(user, "User")).Succeeded, "test role assigned");
             }
             var a = (await manager.FindByIdAsync("a"))!;
+            securityStamps["a"] = a.SecurityStamp!;
+            securityStamps["b"] = (await manager.FindByIdAsync("b"))!.SecurityStamp!;
             originalHash = a.PasswordHash; originalStamp = a.SecurityStamp; originalUsername = a.UserName;
         }
         if (serviceOnly)
@@ -130,12 +133,20 @@ internal static class AccountChecks
             using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
                 .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
             var tokens = new TokenService(app.Services.GetRequiredService<IOptions<JwtOptions>>());
-            string Token(string id) => tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+            string Token(string id) => tokens.CreateAccessToken(new ApplicationUser
+            { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps.GetValueOrDefault(id) ?? "not-a-real-user" }, ["User"]).AccessToken;
             async Task<HttpResponseMessage> Send(HttpMethod method, object? body = null, string? token = null)
             {
                 using var request = new HttpRequestMessage(method, "/api/account/me?userId=b");
                 if (token != null) { request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token); }
                 if (body != null) { request.Content = JsonContent.Create(body); }
+                return await http.SendAsync(request);
+            }
+            async Task<HttpResponseMessage> ChangePassword(object body, string? token)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/account/change-password")
+                { Content = JsonContent.Create(body) };
+                if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 return await http.SendAsync(request);
             }
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put })
@@ -211,6 +222,43 @@ internal static class AccountChecks
                     .UpdateAsync("a", new() { FullName = "Stale" });
                 Check(result.Status == AccountStatus.Conflict, "Identity concurrency conflict returns controlled result");
             }
+            using (var anonymousPassword = await ChangePassword(new { currentPassword = "Fixture1!Password", newPassword = "Updated2!Password" }, null))
+                Check(anonymousPassword.StatusCode == HttpStatusCode.Unauthorized, "password change requires authentication");
+            var tokenBeforePasswordChange = Token("a");
+            using (var wrongCurrent = await ChangePassword(new { currentPassword = "wrong", newPassword = "Updated2!Password" }, tokenBeforePasswordChange))
+            {
+                var body = await wrongCurrent.Content.ReadFromJsonAsync<JsonElement>();
+                Check(wrongCurrent.StatusCode == HttpStatusCode.BadRequest
+                    && body.GetProperty("code").GetString() == "CurrentPasswordInvalid",
+                    "password change rejects an incorrect current password");
+            }
+            using (var weakNew = await ChangePassword(new { currentPassword = "Fixture1!Password", newPassword = "weak" }, tokenBeforePasswordChange))
+            {
+                var body = await weakNew.Content.ReadFromJsonAsync<JsonElement>();
+                Check(weakNew.StatusCode == HttpStatusCode.BadRequest && body.GetProperty("code").GetString() == "NewPasswordInvalid",
+                    "password change enforces the existing Identity password policy");
+            }
+            using (var changed = await ChangePassword(new { currentPassword = "Fixture1!Password", newPassword = "Updated2!Password" }, tokenBeforePasswordChange))
+            {
+                var body = await changed.Content.ReadFromJsonAsync<JsonElement>();
+                Check(changed.StatusCode == HttpStatusCode.OK && body.GetProperty("status").GetString() == "PasswordChanged"
+                    && changed.Headers.CacheControl?.NoStore == true,
+                    "authenticated student can change password without a forced-first-login flag");
+            }
+            using (var staleToken = await Send(HttpMethod.Get, token: tokenBeforePasswordChange))
+                Check(staleToken.StatusCode == HttpStatusCode.Unauthorized, "password change invalidates the old access JWT");
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+                var user = (await manager.FindByIdAsync("a"))!;
+                securityStamps["a"] = user.SecurityStamp!;
+                Check(!await manager.CheckPasswordAsync(user, "Fixture1!Password")
+                    && await manager.CheckPasswordAsync(user, "Updated2!Password")
+                    && user.PasswordHash != "Updated2!Password",
+                    "new password is Identity-hashed and replaces the old password");
+            }
+            using (var newJwt = await Send(HttpMethod.Get, token: Token("a")))
+                Check(newJwt.StatusCode == HttpStatusCode.OK, "fresh JWT works after password change");
             throwFailure = true;
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put })
             {
@@ -219,6 +267,12 @@ internal static class AccountChecks
                 Check(failed.StatusCode == HttpStatusCode.InternalServerError
                     && failed.Content.Headers.ContentType?.MediaType == "application/problem+json"
                     && !text.Contains("PRIVATE_ACCOUNT_FAILURE"), "unexpected failures use safe global ProblemDetails");
+            }
+            using (var failedPassword = await ChangePassword(new { currentPassword = "x", newPassword = "y" }, Token("a")))
+            {
+                var text = await failedPassword.Content.ReadAsStringAsync();
+                Check(failedPassword.StatusCode == HttpStatusCode.InternalServerError
+                    && !text.Contains("PRIVATE_ACCOUNT_FAILURE"), "unexpected password-change failures use safe ProblemDetails");
             }
         }
         finally { await app.StopAsync(); }
@@ -235,5 +289,6 @@ internal static class AccountChecks
     {
         public Task<AccountResult> GetAsync(string userId, CancellationToken cancellationToken = default) => throw new Exception("PRIVATE_ACCOUNT_FAILURE");
         public Task<AccountResult> UpdateAsync(string userId, UpdateAccountRequest request, CancellationToken cancellationToken = default) => throw new Exception("PRIVATE_ACCOUNT_FAILURE");
+        public Task<PasswordChangeStatus> ChangePasswordAsync(string userId, string currentPassword, string newPassword, CancellationToken cancellationToken = default) => throw new Exception("PRIVATE_ACCOUNT_FAILURE");
     }
 }

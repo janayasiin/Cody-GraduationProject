@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.BLL.Services.CodingChallenges;
 using CodyPlus.DAL.DTOs.CodingChallenges;
+using CodyPlus.DAL.Data;
 using CodyPlus.DAL.Models;
 using CodyPlus.PL.Controllers;
 using CodyPlus.PL.Extensions;
@@ -14,11 +15,15 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 internal static class CodingChallengeApiChecks
 {
     public static async Task RunAsync()
     {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
         var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
@@ -35,6 +40,8 @@ internal static class CodingChallengeApiChecks
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        builder.Services.AddIdentityServices();
         builder.Services.AddJwtAuthentication(builder.Configuration);
         builder.Services.AddAuthenticationRateLimiting(builder.Configuration);
         builder.Services.AddPasswordResetRateLimiting();
@@ -45,6 +52,19 @@ internal static class CodingChallengeApiChecks
         builder.Services.AddSingleton<ICodingChallengeService>(service);
         builder.Services.AddControllers().AddApplicationPart(typeof(CodingChallengesController).Assembly);
         await using var app = builder.Build();
+        var securityStamps = new Dictionary<string, string>
+        {
+            ["student-a"] = Guid.NewGuid().ToString("N"), ["student-b"] = Guid.NewGuid().ToString("N"),
+            ["student-c"] = Guid.NewGuid().ToString("N")
+        };
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            db.Users.AddRange(securityStamps.Select(pair => new ApplicationUser
+            { Id = pair.Key, UserName = pair.Key, Email = pair.Key + "@example.invalid", SecurityStamp = pair.Value }));
+            await db.SaveChangesAsync();
+        }
         app.UseRouting();
         app.UseRateLimiter();
         app.UseAuthentication();
@@ -99,7 +119,7 @@ internal static class CodingChallengeApiChecks
             foreach (var userId in new[] { "student-a", "student-b" })
             {
                 var token = tokens.CreateAccessToken(new ApplicationUser
-                    { Id = userId, UserName = userId, Email = userId + "@example.invalid" }, ["User"]).AccessToken;
+                    { Id = userId, UserName = userId, Email = userId + "@example.invalid", SecurityStamp = securityStamps[userId] }, ["User"]).AccessToken;
                 using var get = new HttpRequestMessage(HttpMethod.Get, root + "?userId=attacker");
                 get.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 var getResponse = await http.SendAsync(get);
@@ -130,7 +150,7 @@ internal static class CodingChallengeApiChecks
             }
 
             var finalToken = tokens.CreateAccessToken(new ApplicationUser
-                { Id = "student-c", UserName = "student-c", Email = "student-c@example.invalid" }, ["User"]).AccessToken;
+                { Id = "student-c", UserName = "student-c", Email = "student-c@example.invalid", SecurityStamp = securityStamps["student-c"] }, ["User"]).AccessToken;
             using var limited = new HttpRequestMessage(HttpMethod.Post, root + "/run")
                 { Content = JsonContent.Create(new RunCodeRequest { SourceCode = "code" }) };
             limited.Headers.Authorization = new AuthenticationHeaderValue("Bearer", finalToken);

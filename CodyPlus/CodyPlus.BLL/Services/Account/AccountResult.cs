@@ -10,4 +10,13 @@ public enum AccountStatus
     Conflict
 }
 
+public enum PasswordChangeStatus
+{
+    Success,
+    AccountNotFound,
+    CurrentPasswordInvalid,
+    NewPasswordInvalid,
+    Conflict
+}
+
 public sealed record AccountResult(AccountStatus Status, AccountResponse? Account = null);
