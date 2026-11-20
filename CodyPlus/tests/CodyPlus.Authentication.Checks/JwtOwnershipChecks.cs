@@ -62,7 +62,9 @@ internal static class JwtOwnershipChecks
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             await db.Database.EnsureCreatedAsync();
             db.Users.AddRange(new ApplicationUser { Id = "a", UserName = "a", Email = "a@example.invalid", SecurityStamp = "stamp-a" },
-                new ApplicationUser { Id = "b", UserName = "b", Email = "b@example.invalid", SecurityStamp = "stamp-b" });
+                new ApplicationUser { Id = "b", UserName = "b", Email = "b@example.invalid", SecurityStamp = "stamp-b" },
+                new ApplicationUser { Id = "admin", UserName = "admin", Email = "admin@example.invalid",
+                    SecurityStamp = "stamp-admin", EmailConfirmed = true, IsDeactivated = false });
             var stages = new List<Stage>();
             int[] rewards = [10, 15, 20, 25, 30];
             for (var order = 1; order <= 5; order++)
@@ -116,7 +118,7 @@ internal static class JwtOwnershipChecks
                 .Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
             string Token(string user, string role = "User") => new TokenService(Options.Create(options))
                 .CreateAccessToken(new ApplicationUser { Id = user, Email = user + "@example.invalid",
-                    SecurityStamp = user == "a" ? "stamp-a" : "stamp-b" }, [role]).AccessToken;
+                    SecurityStamp = $"stamp-{user}" }, [role]).AccessToken;
             async Task<HttpResponseMessage> Send(HttpMethod method, string route, string user, object? body = null, string role = "User")
             {
                 using var request = new HttpRequestMessage(method, route);
