@@ -7,18 +7,23 @@ using System.Security.Cryptography;
 using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.BLL.Services.StudentProgress;
 using CodyPlus.DAL.DTOs.StudentProgress;
+using CodyPlus.DAL.Data;
 using CodyPlus.DAL.Models;
 using CodyPlus.PL.Controllers;
 using CodyPlus.PL.Extensions;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Options;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 internal static class StudentProgressApiChecks
 {
     public static async Task RunAsync()
     {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
         var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
@@ -28,11 +33,22 @@ internal static class StudentProgressApiChecks
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        builder.Services.AddIdentityServices();
         builder.Services.AddJwtAuthentication(builder.Configuration);
         var service = new CapturedProgressService();
         builder.Services.AddSingleton<IStudentProgressService>(service);
         builder.Services.AddControllers().AddApplicationPart(typeof(StudentProgressController).Assembly);
         await using var app = builder.Build();
+        var securityStamps = new Dictionary<string, string> { ["student-a"] = Guid.NewGuid().ToString("N"), ["student-b"] = Guid.NewGuid().ToString("N") };
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            db.Users.AddRange(securityStamps.Select(pair => new ApplicationUser
+            { Id = pair.Key, UserName = pair.Key, Email = pair.Key + "@example.invalid", SecurityStamp = pair.Value }));
+            await db.SaveChangesAsync();
+        }
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
@@ -50,7 +66,7 @@ internal static class StudentProgressApiChecks
             var tokens = new TokenService(app.Services.GetRequiredService<IOptions<JwtOptions>>());
             foreach (var id in new[] { "student-a", "student-b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 using var request = new HttpRequestMessage(HttpMethod.Get, "/api/student-progress/me?userId=someone-else");
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Content = JsonContent.Create(new { userId = "body-user" });
@@ -97,7 +113,7 @@ internal static class StudentProgressApiChecks
             Check(service.CompletionCalls.Count == 0, "unauthorized POST never calls completion");
             foreach (var id in new[] { "student-a", "student-b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 foreach (var (outcome, expected) in new[]
                 {
                     (LessonCompletionStatus.Completed, HttpStatusCode.OK),
@@ -144,7 +160,7 @@ internal static class StudentProgressApiChecks
             Check(service.PuzzleCompletionCalls.Count == 0, "unauthorized POST never calls completion");
             foreach (var id in new[] { "student-a", "student-b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 foreach (var (outcome, expected) in new[]
                 {
                     (PuzzleCompletionStatus.Completed, HttpStatusCode.OK),
@@ -191,7 +207,7 @@ internal static class StudentProgressApiChecks
             Check(service.GameCompletionCalls.Count == 0, "unauthorized Game request never calls service");
             foreach (var id in new[] { "student-a", "student-b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 foreach (var (outcome, expected) in new[]
                 {
                     (GameCompletionStatus.Completed, HttpStatusCode.OK),
@@ -230,7 +246,7 @@ internal static class StudentProgressApiChecks
             Check(service.QuizCompletionCalls.Count == 0, "unauthorized Quiz request never calls service");
             foreach (var id in new[] { "student-a", "student-b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 foreach (var (outcome, expected) in new[]
                 {
                     (QuizCompletionStatus.Completed, HttpStatusCode.OK),

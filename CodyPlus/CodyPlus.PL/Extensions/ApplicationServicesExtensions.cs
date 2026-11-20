@@ -13,6 +13,8 @@ public static class ApplicationServicesExtensions
     {
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<CodyPlus.BLL.Services.Account.IAccountService, CodyPlus.BLL.Services.Account.AccountService>();
+        services.AddScoped<CodyPlus.BLL.Services.Admin.IAdminStudentService, CodyPlus.BLL.Services.Admin.AdminStudentService>();
+        services.AddScoped<CodyPlus.BLL.Services.Admin.IAdminDashboardService, CodyPlus.BLL.Services.Admin.AdminDashboardService>();
         services.AddScoped<CodyPlus.BLL.Services.Leaderboard.ILeaderboardService, CodyPlus.BLL.Services.Leaderboard.LeaderboardService>();
         services.AddSingleton<ConfirmationEmailResendCooldown>();
         services.AddScoped<ITokenService, TokenService>();

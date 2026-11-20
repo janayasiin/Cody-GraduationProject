@@ -67,6 +67,11 @@ if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
         await AccountChecks.RunAsync();
         return;
     }
+    if (args.Contains("--offline-admin-student-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AdminStudentChecks.RunAsync();
+        return;
+    }
     if (args.Contains("--offline-jwt-authorization-checks", StringComparer.OrdinalIgnoreCase))
     {
         await StudentProgressApiChecks.RunAsync();
@@ -276,6 +281,13 @@ try
     var registered = (await registration.Content.ReadFromJsonAsync<RegisterResponse>())!;
     userId = registered.Id;
     Check(registered.ConfirmationEmailSent && !string.IsNullOrEmpty(registered.Message), "registration reports delivery and retains message");
+    Check(await InScope(async sp =>
+    {
+        var created = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByIdAsync(userId);
+        var at = created?.CreatedAt;
+        return at.HasValue && at.Value.Offset == TimeSpan.Zero
+            && at.Value >= DateTimeOffset.UtcNow.AddMinutes(-1) && at.Value <= DateTimeOffset.UtcNow;
+    }), "public registration stores a UTC CreatedAt timestamp");
     await CheckCode(await Post("register", new RegisterRequest { Email = email, FullName = "Student", Password = password, ConfirmPassword = password }),
         HttpStatusCode.BadRequest, AuthenticationCodes.ValidationFailed, AuthenticationCodes.EmailAlreadyExists);
     await CheckCode(await Post("register", new RegisterRequest { Email = "weak@example.invalid", FullName = "Student", Password = "weak", ConfirmPassword = "weak" }),

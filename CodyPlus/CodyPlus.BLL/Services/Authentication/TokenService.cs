@@ -24,6 +24,7 @@ public class TokenService(IOptions<JwtOptions> options) : ITokenService
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
+        if (!string.IsNullOrEmpty(user.SecurityStamp)) claims.Add(new Claim("sst", user.SecurityStamp));
         claims.AddRange(roles.Select(role => new Claim("role", role)));
 
         var token = new JwtSecurityToken(

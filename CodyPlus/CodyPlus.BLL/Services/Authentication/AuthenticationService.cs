@@ -58,7 +58,8 @@ public partial class AuthenticationService : IAuthenticationService
         {
             FullName = request.FullName,
             Email = request.Email,
-            UserName = request.Email
+            UserName = request.Email,
+            CreatedAt = DateTimeOffset.UtcNow
         };
 
         await using (var transaction = await _dbContext.Database.BeginTransactionAsync())
@@ -98,7 +99,7 @@ public partial class AuthenticationService : IAuthenticationService
     public async Task<LoginResult> LoginAsync(LoginRequest request)
     {
         var user = await _userManager.FindByEmailAsync(request.Email);
-        if (user is null || await _userManager.IsLockedOutAsync(user))
+        if (user is null || user.IsDeactivated || await _userManager.IsLockedOutAsync(user))
         {
             return new() { Error = "Invalid email or password.", Code = AuthenticationCodes.InvalidCredentials };
         }
@@ -231,7 +232,7 @@ public partial class AuthenticationService : IAuthenticationService
             return null;
 
         var user = await _userManager.FindByIdAsync(stored.UserId);
-        if (user is null || !user.EmailConfirmed || await _userManager.IsLockedOutAsync(user))
+        if (user is null || user.IsDeactivated || !user.EmailConfirmed || await _userManager.IsLockedOutAsync(user))
             return null;
 
         var session = await CreateSessionAsync(user);

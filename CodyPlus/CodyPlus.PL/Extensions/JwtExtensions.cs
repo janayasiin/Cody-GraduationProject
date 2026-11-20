@@ -1,6 +1,9 @@
 using CodyPlus.BLL.Services.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using CodyPlus.DAL.Models;
+using Microsoft.AspNetCore.Identity;
+using System.IdentityModel.Tokens.Jwt;
 
 namespace CodyPlus.PL.Extensions;
 
@@ -42,6 +45,19 @@ public static class JwtExtensions
                 ClockSkew = TimeSpan.FromSeconds(30),
                 NameClaimType = "sub",
                 RoleClaimType = "role"
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    var id = context.Principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                    var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+                    var user = string.IsNullOrWhiteSpace(id) ? null : await manager.FindByIdAsync(id);
+                    var stamp = context.Principal?.FindFirst("sst")?.Value;
+                    if (user is null || user.IsDeactivated || string.IsNullOrEmpty(stamp)
+                        || !string.Equals(stamp, await manager.GetSecurityStampAsync(user), StringComparison.Ordinal))
+                        context.Fail("The account is unavailable.");
+                }
             };
         });
         services.AddAuthorization();

@@ -201,6 +201,7 @@ internal static partial class CodingChallengeChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(databaseConnection));
+            builder.Services.AddIdentityServices();
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
             builder.Services.AddScoped<IStageRepository, StageRepository>();
@@ -224,9 +225,9 @@ internal static partial class CodingChallengeChecks
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 await db.Database.EnsureCreatedAsync();
                 db.Users.AddRange(
-                    new ApplicationUser { Id = correctUserId, UserName = correctUserId },
-                    new ApplicationUser { Id = incorrectUserId, UserName = incorrectUserId },
-                    new ApplicationUser { Id = lockedUserId, UserName = lockedUserId });
+                    new ApplicationUser { Id = correctUserId, UserName = correctUserId, SecurityStamp = "stamp-" + correctUserId },
+                    new ApplicationUser { Id = incorrectUserId, UserName = incorrectUserId, SecurityStamp = "stamp-" + incorrectUserId },
+                    new ApplicationUser { Id = lockedUserId, UserName = lockedUserId, SecurityStamp = "stamp-" + lockedUserId });
 
                 var rewards = new[] { 10, 15, 20, 25, 30 };
                 var stages = new List<Stage>();
@@ -346,7 +347,8 @@ internal static partial class CodingChallengeChecks
                 {
                     Id = userId,
                     UserName = userId,
-                    Email = userId + "@example.invalid"
+                    Email = userId + "@example.invalid",
+                    SecurityStamp = "stamp-" + userId
                 }, ["User"]).AccessToken;
             }
 
@@ -619,6 +621,7 @@ internal static partial class CodingChallengeChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(databaseConnection));
+            builder.Services.AddIdentityServices();
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
             builder.Services.AddScoped<IStageRepository, StageRepository>();
@@ -640,7 +643,7 @@ internal static partial class CodingChallengeChecks
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 await db.Database.EnsureCreatedAsync();
-                db.Users.Add(new ApplicationUser { Id = userId, UserName = userId, Email = "student@example.invalid" });
+                db.Users.Add(new ApplicationUser { Id = userId, UserName = userId, Email = "student@example.invalid", SecurityStamp = "stamp-" + userId });
                 var stages = new List<Stage>();
                 var rewards = new[] { 10, 15, 20, 25, 30 };
                 for (var stageOrder = 1; stageOrder <= 5; stageOrder++)
@@ -709,7 +712,7 @@ internal static partial class CodingChallengeChecks
                     .Features.Get<IServerAddressesFeature>()!.Addresses.Single())
             };
             var accessToken = new TokenService(Options.Create(jwtOptions)).CreateAccessToken(
-                new ApplicationUser { Id = userId, UserName = userId, Email = "student@example.invalid" }, ["User"]).AccessToken;
+                new ApplicationUser { Id = userId, UserName = userId, Email = "student@example.invalid", SecurityStamp = "stamp-" + userId }, ["User"]).AccessToken;
             const string route = "/api/coding-challenges/activities/";
             using (var getRequest = new HttpRequestMessage(HttpMethod.Get, route + activityId))
             {
@@ -909,6 +912,7 @@ internal static partial class CodingChallengeChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+            builder.Services.AddIdentityServices();
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
             builder.Services.AddScoped<IStageRepository, StageRepository>();
@@ -931,7 +935,7 @@ internal static partial class CodingChallengeChecks
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
                 await db.Database.EnsureCreatedAsync();
-                db.Users.Add(new ApplicationUser { Id = userId, UserName = userId });
+                db.Users.Add(new ApplicationUser { Id = userId, UserName = userId, Email = userId + "@example.invalid", SecurityStamp = "stamp-" + userId });
                 var rewards = new[] { 10, 15, 20, 25, 30 };
                 var stages = new List<Stage>();
                 for (var stageOrder = 1; stageOrder <= 5; stageOrder++)
@@ -1005,7 +1009,7 @@ internal static partial class CodingChallengeChecks
                 var stage2 = stages.Single(stage => stage.Order == 2);
                 var stage2Target = stage2.Activities.Single(activity => activity.Type == ActivityType.CodingChallenge);
                 stage2ActivityId = stage2Target.Id;
-                db.Users.Add(new ApplicationUser { Id = stage2UserId, UserName = stage2UserId });
+                db.Users.Add(new ApplicationUser { Id = stage2UserId, UserName = stage2UserId, Email = stage2UserId + "@example.invalid", SecurityStamp = "stamp-" + stage2UserId });
                 db.CodingChallenges.Add(new CodingChallenge
                 {
                     ActivityId = stage2ActivityId,
@@ -1035,7 +1039,7 @@ internal static partial class CodingChallengeChecks
             var token = new TokenService(Options.Create(jwtOptions)).CreateAccessToken(
                 new ApplicationUser
                 {
-                    Id = userId, UserName = userId, Email = "offline-student@example.invalid"
+                    Id = userId, UserName = userId, Email = "offline-student@example.invalid", SecurityStamp = "stamp-" + userId
                 }, ["User"]).AccessToken;
             using var request = new HttpRequestMessage(HttpMethod.Get,
                 $"/api/coding-challenges/activities/{targetActivityId}");
@@ -1062,7 +1066,7 @@ internal static partial class CodingChallengeChecks
             var stage2Token = new TokenService(Options.Create(jwtOptions)).CreateAccessToken(
                 new ApplicationUser
                 {
-                    Id = stage2UserId, UserName = stage2UserId, Email = "validation-student@example.invalid"
+                    Id = stage2UserId, UserName = stage2UserId, Email = "validation-student@example.invalid", SecurityStamp = "stamp-" + stage2UserId
                 }, ["User"]).AccessToken;
             var evaluatePath = $"/api/coding-challenges/activities/{stage2ActivityId}/evaluate";
             const string prefix = "#include <iostream>\nint main(){int length=6,width=4;";

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using CodyPlus.BLL.Services.Authentication;
 using CodyPlus.BLL.Services.Leaderboard;
 using CodyPlus.DAL.DTOs.Leaderboard;
+using CodyPlus.DAL.Data;
 using CodyPlus.DAL.Models;
 using CodyPlus.PL.Controllers;
 using CodyPlus.PL.Extensions;
@@ -14,11 +15,15 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 internal static class LeaderboardApiChecks
 {
     public static async Task RunAsync()
     {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.Configuration.Sources.Clear();
         var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -26,11 +31,22 @@ internal static class LeaderboardApiChecks
         { ["Jwt:Key"] = key, ["Jwt:Issuer"] = "LeaderboardChecks", ["Jwt:Audience"] = "LeaderboardChecks" });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connection));
+        builder.Services.AddIdentityServices();
         builder.Services.AddJwtAuthentication(builder.Configuration);
         var service = new CapturedService();
         builder.Services.AddSingleton<ILeaderboardService>(service);
         builder.Services.AddControllers().AddApplicationPart(typeof(LeaderboardController).Assembly);
         await using var app = builder.Build();
+        var securityStamps = new Dictionary<string, string> { ["a"] = Guid.NewGuid().ToString("N"), ["b"] = Guid.NewGuid().ToString("N") };
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            db.Users.AddRange(securityStamps.Select(pair => new ApplicationUser
+            { Id = pair.Key, UserName = pair.Key, Email = pair.Key + "@example.invalid", SecurityStamp = pair.Value }));
+            await db.SaveChangesAsync();
+        }
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
@@ -54,7 +70,7 @@ internal static class LeaderboardApiChecks
             var tokens = new TokenService(app.Services.GetRequiredService<IOptions<JwtOptions>>());
             foreach (var id in new[] { "a", "b" })
             {
-                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid" }, ["User"]).AccessToken;
+                var token = tokens.CreateAccessToken(new ApplicationUser { Id = id, Email = id + "@example.invalid", SecurityStamp = securityStamps[id] }, ["User"]).AccessToken;
                 foreach (var suffix in new[] { "", "&limit=3", "&limit=100" })
                 {
                     using var request = new HttpRequestMessage(HttpMethod.Get, "/api/leaderboard?userId=someone-else" + suffix);

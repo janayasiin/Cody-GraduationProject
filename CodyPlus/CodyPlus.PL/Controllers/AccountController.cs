@@ -51,6 +51,35 @@ public class AccountController : ControllerBase
         return ToResponse(result);
     }
 
+    [HttpPost("change-password")]
+    [RequestSizeLimit(16384)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        var status = await _accountService.ChangePasswordAsync(userId, request.CurrentPassword,
+            request.NewPassword, cancellationToken);
+        return status switch
+        {
+            PasswordChangeStatus.Success => Ok(new { status = "PasswordChanged" }),
+            PasswordChangeStatus.AccountNotFound => Unauthorized(),
+            PasswordChangeStatus.CurrentPasswordInvalid => Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "The current password is incorrect.", extensions: new Dictionary<string, object?>
+                { ["code"] = "CurrentPasswordInvalid" }),
+            PasswordChangeStatus.NewPasswordInvalid => Problem(statusCode: StatusCodes.Status400BadRequest,
+                title: "The new password does not meet the account password requirements.", extensions: new Dictionary<string, object?>
+                { ["code"] = "NewPasswordInvalid" }),
+            PasswordChangeStatus.Conflict => Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "The account changed. Sign in again and retry."),
+            _ => throw new InvalidOperationException("Unexpected password change result.")
+        };
+    }
+
     private string? GetUserId()
     {
         var subjects = User.FindAll(JwtRegisteredClaimNames.Sub).ToList();

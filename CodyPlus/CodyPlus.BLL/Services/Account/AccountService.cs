@@ -1,16 +1,20 @@
 using CodyPlus.DAL.DTOs.Account;
+using CodyPlus.DAL.Data;
 using CodyPlus.DAL.Models;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace CodyPlus.BLL.Services.Account;
 
 public class AccountService : IAccountService
 {
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly ApplicationDbContext _dbContext;
 
-    public AccountService(UserManager<ApplicationUser> userManager)
+    public AccountService(UserManager<ApplicationUser> userManager, ApplicationDbContext dbContext)
     {
         _userManager = userManager;
+        _dbContext = dbContext;
     }
 
     public async Task<AccountResult> GetAsync(string userId, CancellationToken cancellationToken = default)
@@ -56,6 +60,30 @@ public class AccountService : IAccountService
             return new AccountResult(AccountStatus.ValidationFailed);
         }
         return new AccountResult(AccountStatus.Success, await CreateResponseAsync(user));
+    }
+
+    public async Task<PasswordChangeStatus> ChangePasswordAsync(string userId, string currentPassword,
+        string newPassword, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user is null) return PasswordChangeStatus.AccountNotFound;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+        if (result.Succeeded)
+        {
+            var now = DateTimeOffset.UtcNow;
+            await _dbContext.RefreshTokens.Where(token => token.UserId == userId && token.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, (DateTimeOffset?)now), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return PasswordChangeStatus.Success;
+        }
+        if (result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.ConcurrencyFailure)))
+            return PasswordChangeStatus.Conflict;
+        if (result.Errors.Any(error => error.Code == "PasswordMismatch"))
+            return PasswordChangeStatus.CurrentPasswordInvalid;
+        return PasswordChangeStatus.NewPasswordInvalid;
     }
 
     private async Task<AccountResponse> CreateResponseAsync(ApplicationUser user)
