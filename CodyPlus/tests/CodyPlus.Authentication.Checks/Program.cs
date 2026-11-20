@@ -72,6 +72,11 @@ if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
         await AdminOpenApiChecks.RunAsync();
         return;
     }
+    if (args.Contains("--offline-certificate-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CertificateChecks.RunAsync();
+        return;
+    }
     if (args.Contains("--offline-admin-student-checks", StringComparer.OrdinalIgnoreCase))
     {
         await AdminStudentChecks.RunAsync();
