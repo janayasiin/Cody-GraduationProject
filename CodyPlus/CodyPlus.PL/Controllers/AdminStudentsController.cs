@@ -24,6 +24,14 @@ public sealed class AdminStudentsController(IAdminStudentService students) : Con
 
     [HttpPost]
     [RequestSizeLimit(16384)]
+    [ProducesResponseType<AdminCreateStudentResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<AdminStudentStatusResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<AdminStudentStatusResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> Create(AdminCreateStudentRequest request, CancellationToken cancellationToken)
     {
         var result = await students.CreateAsync(request, cancellationToken);
@@ -35,6 +43,13 @@ public sealed class AdminStudentsController(IAdminStudentService students) : Con
 
     [HttpPost("{id}/resend-activation")]
     [EnableRateLimiting("email-confirmation-resend")]
+    [ProducesResponseType<AdminStudentStatusResponse>(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<AdminStudentStatusResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status429TooManyRequests)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> ResendActivation(string id, CancellationToken cancellationToken)
     {
         var result = await students.ResendActivationAsync(id, cancellationToken);
@@ -47,6 +62,14 @@ public sealed class AdminStudentsController(IAdminStudentService students) : Con
     }
 
     [HttpPut("{id}")]
+    [ProducesResponseType<AdminUpdateStudentResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<AdminStudentStatusResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> Update(string id, AdminUpdateStudentRequest request, CancellationToken cancellationToken)
     {
         var result = await students.UpdateAsync(id, request, cancellationToken);
@@ -56,10 +79,20 @@ public sealed class AdminStudentsController(IAdminStudentService students) : Con
     }
 
     [HttpDelete("{id}")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> Deactivate(string id, CancellationToken cancellationToken)
         => await students.DeactivateAsync(id, cancellationToken) ? NoContent() : NotFound();
 
     [HttpPost("{id}/reactivate")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError, "application/problem+json")]
     public async Task<IActionResult> Reactivate(string id, CancellationToken cancellationToken)
         => await students.ReactivateAsync(id, cancellationToken) ? NoContent() : NotFound();
 }
