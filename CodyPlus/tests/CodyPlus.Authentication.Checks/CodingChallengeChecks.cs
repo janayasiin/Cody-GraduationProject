@@ -1188,6 +1188,7 @@ internal static partial class CodingChallengeChecks
         CheckStage4LoopsValidator();
         CheckStage5ArraysValidator();
         MapsterConfig.RegisterMappings();
+        await CheckStage1ExpectedOutputAsync();
         await RunGetApiIntegrationAsync();
         var path = Path.Combine(Path.GetTempPath(), $"CodyPlus-coding-{Guid.NewGuid():N}.db");
         var options = new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite($"Data Source={path}").Options;

@@ -20,6 +20,12 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--offline-refresh-logout-checks", StringComparer.OrdinalIgnoreCase)
+        || args.Contains("--localdb-refresh-logout-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await RefreshLogoutChecks.RunAsync(args.Contains("--localdb-refresh-logout-checks", StringComparer.OrdinalIgnoreCase));
+        return;
+    }
     if (args.Contains("--coding-challenge-content-json-only", StringComparer.OrdinalIgnoreCase))
     {
         CodingChallengeChecks.RunContentJsonOnly();

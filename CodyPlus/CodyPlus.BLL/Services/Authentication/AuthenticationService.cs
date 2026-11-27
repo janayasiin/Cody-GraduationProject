@@ -225,9 +225,17 @@ public partial class AuthenticationService : IAuthenticationService
             return null;
 
         var hash = _tokenService.HashOpaqueToken(rawRefreshToken);
-        var now = DateTimeOffset.UtcNow;
         var stored = await _dbContext.RefreshTokens.AsNoTracking()
             .SingleOrDefaultAsync(token => token.TokenHash == hash);
+        if (stored is null)
+            return null;
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        await LockRefreshSessionAsync(stored.UserId);
+        // Re-read after coordination: another process may have rotated or logged out.
+        stored = await _dbContext.RefreshTokens.AsNoTracking()
+            .SingleOrDefaultAsync(token => token.TokenHash == hash);
+        var now = DateTimeOffset.UtcNow;
         if (stored is null || stored.RevokedAt is not null || stored.ExpiresAt <= now)
             return null;
 
@@ -237,8 +245,6 @@ public partial class AuthenticationService : IAuthenticationService
 
         var session = await CreateSessionAsync(user);
         var replacement = CreateRefreshToken(user.Id, session);
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
-
         // Atomic compare-and-update: only one concurrent request can consume this token.
         var consumed = await _dbContext.RefreshTokens
             .Where(token => token.Id == stored.Id && token.RevokedAt == null && token.ExpiresAt > now)
@@ -259,10 +265,48 @@ public partial class AuthenticationService : IAuthenticationService
         if (string.IsNullOrWhiteSpace(rawRefreshToken) || rawRefreshToken.Length != 86)
             return;
 
-        var hash = _tokenService.HashOpaqueToken(rawRefreshToken);
-        await _dbContext.RefreshTokens
-            .Where(token => token.TokenHash == hash && token.RevokedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAt, (DateTimeOffset?)DateTimeOffset.UtcNow));
+        string? hash = _tokenService.HashOpaqueToken(rawRefreshToken);
+        var ownerId = await _dbContext.RefreshTokens.AsNoTracking()
+            .Where(token => token.TokenHash == hash).Select(token => token.UserId).SingleOrDefaultAsync();
+        if (ownerId is null)
+            return;
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        await LockRefreshSessionAsync(ownerId);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var now = DateTimeOffset.UtcNow;
+        while (hash is not null)
+        {
+            if (!visited.Add(hash))
+                throw new InvalidOperationException("Refresh session chain is inconsistent.");
+            var token = await _dbContext.RefreshTokens.AsNoTracking()
+                .SingleOrDefaultAsync(row => row.TokenHash == hash);
+            if (token is null || !string.Equals(token.UserId, ownerId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Refresh session chain is inconsistent.");
+            await _dbContext.RefreshTokens
+                .Where(row => row.Id == token.Id && row.UserId == ownerId && row.RevokedAt == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.RevokedAt, (DateTimeOffset?)now));
+            // Follow revoked ancestors too; a stale cookie must revoke its active descendant.
+            hash = token.ReplacedByTokenHash;
+        }
+        await transaction.CommitAsync();
+    }
+
+    private Task LockRefreshSessionAsync(string userId)
+    {
+        if (!_dbContext.Database.IsSqlServer())
+            return Task.CompletedTask; // SQLite tests cover semantics, not SQL Server concurrency.
+
+        // Database-wide, transaction-owned coordination also works across app processes.
+        // All sessions for one account briefly serialize, but only the selected chain is revoked.
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(userId)));
+        var resource = "CodyPlus:RefreshSession:" + digest;
+        return _dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive',
+                @LockOwner='Transaction', @LockTimeout=10000;
+            IF @result < 0 THROW 51002, 'Refresh session coordination unavailable.', 1;
+            """);
     }
 
     private async Task<AuthenticationSession> CreateSessionAsync(ApplicationUser user) => new()
