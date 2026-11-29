@@ -20,6 +20,26 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--lesson-video-offline-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        LessonVideoProgressChecks.RunOffline();
+        return;
+    }
+    if (args.Contains("--learning-sql-regressions", StringComparer.OrdinalIgnoreCase))
+    {
+        CodyPlus.BLL.Mapping.MapsterConfig.RegisterMappings();
+        await LessonCompletionChecks.RunAsync();
+        await PuzzleChecks.RunAsync();
+        await PuzzleCompletionChecks.RunAsync();
+        await GameCompletionChecks.RunAsync();
+        await CodingChallengeSqlChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--lesson-video-sql-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await LessonVideoProgressChecks.RunSqlAsync();
+        return;
+    }
     if (args.Contains("--offline-refresh-logout-checks", StringComparer.OrdinalIgnoreCase)
         || args.Contains("--localdb-refresh-logout-checks", StringComparer.OrdinalIgnoreCase))
     {
@@ -175,6 +195,7 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 var failAuthentication = false;
 builder.Services.AddScoped<AuthenticationService>();
 builder.Services.AddRepositories();
+LessonVideoTestFixtures.Register(builder.Services);
 builder.Services.AddScoped<CodyPlus.BLL.Services.StudentProgress.StudentProgressService>();
 builder.Services.AddScoped<CodyPlus.BLL.Services.Achievements.IAchievementService, CodyPlus.BLL.Services.Achievements.AchievementService>();
 builder.Services.AddSingleton<ConfirmationEmailResendCooldown>();

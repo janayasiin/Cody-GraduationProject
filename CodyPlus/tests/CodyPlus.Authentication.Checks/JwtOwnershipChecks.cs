@@ -45,6 +45,7 @@ internal static class JwtOwnershipChecks
         builder.Services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
         builder.Services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
         builder.Services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();
+        LessonVideoTestFixtures.Register(builder.Services);
         builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
         builder.Services.AddScoped<ICodingChallengeService, CodingChallengeService>();
         builder.Services.Configure<Judge0Options>(_ => { });

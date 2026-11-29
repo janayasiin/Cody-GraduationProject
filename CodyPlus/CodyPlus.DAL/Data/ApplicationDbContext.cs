@@ -17,6 +17,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Stage> Stages => Set<Stage>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<UserActivityProgress> UserActivityProgresses => Set<UserActivityProgress>();
+    public DbSet<UserLessonVideoProgress> UserLessonVideoProgresses => Set<UserLessonVideoProgress>();
     public DbSet<CodingChallenge> CodingChallenges => Set<CodingChallenge>();
     public DbSet<CodingChallengeTestCase> CodingChallengeTestCases => Set<CodingChallengeTestCase>();
     public DbSet<CodingChallengeHint> CodingChallengeHints => Set<CodingChallengeHint>();
@@ -104,6 +105,19 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .HasForeignKey(progress => progress.UserId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(progress => progress.Activity).WithMany()
                 .HasForeignKey(progress => progress.ActivityId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserLessonVideoProgress>(entity =>
+        {
+            entity.ToTable("UserLessonVideoProgresses");
+            entity.HasKey(row => row.Id);
+            entity.Property(row => row.UserId).HasMaxLength(450).IsRequired();
+            entity.Property(row => row.YouTubeVideoId).HasMaxLength(11).IsRequired();
+            entity.Property(row => row.WatchedRangesJson).IsRequired();
+            entity.Property(row => row.RowVersion).IsRowVersion();
+            entity.HasIndex(row => new { row.UserId, row.ActivityId }).IsUnique();
+            entity.HasOne(row => row.User).WithMany().HasForeignKey(row => row.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(row => row.Activity).WithMany().HasForeignKey(row => row.ActivityId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<CodingChallenge>(entity =>

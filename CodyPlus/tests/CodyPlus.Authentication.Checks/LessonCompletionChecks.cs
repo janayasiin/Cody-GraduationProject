@@ -49,6 +49,8 @@ internal static class LessonCompletionChecks
                 return await Service(db).CompleteLessonAsync(user, activity, cancellation.Token);
             }
             var before = DateTimeOffset.UtcNow;
+            foreach (var user in new[] { "a", "b", "race" })
+                await LessonVideoTestFixtures.CoverageAsync(setup, user, lesson);
             Check(await Complete("a", lesson) == LessonCompletionStatus.Completed, "first Lesson completed");
             var stored = await setup.UserActivityProgresses.AsNoTracking().SingleAsync(p => p.UserId == "a");
             Check(stored.ActivityId == lesson && stored.CompletedAt.Offset == TimeSpan.Zero
@@ -79,6 +81,7 @@ internal static class LessonCompletionChecks
                 setup.UserActivityProgresses.Add(new UserActivityProgress { UserId = "a", ActivityId = activity.Id });
             }
             await setup.SaveChangesAsync();
+            await LessonVideoTestFixtures.CoverageAsync(setup, "a", laterLesson);
             Check(await Complete("a", laterLesson) == LessonCompletionStatus.Completed, "next Lesson after all prerequisites");
 
             // Both requests finish their reads before either INSERT proceeds.
@@ -133,7 +136,7 @@ internal static class LessonCompletionChecks
 
     private static StudentProgressService Service(ApplicationDbContext context)
     {
-        return new StudentProgressService(new StageRepository(context), new UserActivityProgressRepository(context));
+        return LessonVideoTestFixtures.Progress(context);
     }
 
     private static void Check(bool value, string message)

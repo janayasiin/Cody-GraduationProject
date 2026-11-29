@@ -21,6 +21,8 @@ public static class ApplicationServicesExtensions
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IStageService, StageService>();
         services.AddScoped<StudentProgressService>();
+        services.Configure<CodyPlus.BLL.Services.Lessons.LessonVideoOptions>(configuration.GetSection("LessonVideos"));
+        services.AddScoped<CodyPlus.BLL.Services.Lessons.LessonVideoProgressService>();
         services.AddScoped<CodyPlus.BLL.Services.Achievements.IAchievementService, CodyPlus.BLL.Services.Achievements.AchievementService>();
         services.AddScoped<IStudentProgressService, CodyPlus.BLL.Services.Achievements.AchievementProgressService>();
         services.AddScoped<IPuzzleService, PuzzleService>();

@@ -49,6 +49,7 @@ internal static class AdminStudentChecks
         var mail = new CapturedAdminEmail();
         builder.Services.AddSingleton<IEmailSender>(mail);
         builder.Services.AddRepositories();
+        LessonVideoTestFixtures.Register(builder.Services);
         builder.Services.AddScoped<StudentProgressService>();
         builder.Services.AddScoped<IAchievementService, AchievementService>();
         builder.Services.AddScoped<ITokenService, TokenService>();

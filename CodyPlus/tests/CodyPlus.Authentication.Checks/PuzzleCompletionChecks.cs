@@ -47,6 +47,7 @@ internal static class PuzzleCompletionChecks
             Check(await Complete("b", ordered[6].Id) == PuzzleCompletionStatus.Locked, "historical Quiz cannot bypass gaps");
             foreach (var user in new[] { "a", "race" })
             {
+                await LessonVideoTestFixtures.CoverageAsync(setup, user, lesson);
                 Check(await Service(setup).CompleteLessonAsync(user, lesson) == LessonCompletionStatus.Completed, "Lesson behavior preserved");
             }
             var before = DateTimeOffset.UtcNow;
@@ -97,7 +98,7 @@ internal static class PuzzleCompletionChecks
 
     private static StudentProgressService Service(ApplicationDbContext db)
     {
-        return new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
+        return LessonVideoTestFixtures.Progress(db);
     }
 
     private static void Check(bool condition, string message)

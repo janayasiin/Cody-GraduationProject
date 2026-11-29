@@ -26,7 +26,9 @@ internal static class StudentProgressChecks
                 && Equals(arguments[1], cancellation.Token), "user filter/token");
             return Task.FromResult(completions);
         };
-        var service = new StudentProgressService(stageRepository, progressRepository);
+        var service = new StudentProgressService(stageRepository, progressRepository,
+            DispatchProxy.Create<ILessonVideoProgressRepository, ProgressRepositoryStub>(),
+            Microsoft.Extensions.Options.Options.Create(LessonVideoTestFixtures.Videos()));
         var ordered = stages.OrderBy(stage => stage.Order)
             .SelectMany(stage => stage.Activities.OrderBy(activity => activity.Order)).ToList();
 

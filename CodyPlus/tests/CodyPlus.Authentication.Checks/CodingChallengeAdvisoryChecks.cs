@@ -290,7 +290,7 @@ internal static partial class CodingChallengeChecks
         Check(results.Contains(CodingChallengeActionStatus.Completed) && results.Contains(CodingChallengeActionStatus.AlreadyCompleted)
             && concurrentAnalyzer.Calls == 2 && submissions == 2
             && await db.UserActivityProgresses.CountAsync(row => row.UserId == concurrentUser && row.ActivityId == stage2) == 1
-            && (await new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db))
+            && (await LessonVideoTestFixtures.Progress(db)
                 .GetProgressAsync(concurrentUser)).TotalXp == 170, "overlapping evaluations preserve one completion and one 25 XP award");
         Console.WriteLine($"Stage 2 validation checks: {passed + 1} advisory and mandatory scenarios passed.");
     }

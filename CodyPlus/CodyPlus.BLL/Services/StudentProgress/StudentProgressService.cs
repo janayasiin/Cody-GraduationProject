@@ -2,6 +2,8 @@ using CodyPlus.DAL.DTOs.StudentProgress;
 using CodyPlus.DAL.Models;
 using CodyPlus.DAL.Repository;
 using Mapster;
+using CodyPlus.BLL.Services.Lessons;
+using Microsoft.Extensions.Options;
 
 namespace CodyPlus.BLL.Services.StudentProgress;
 
@@ -9,12 +11,17 @@ public class StudentProgressService : IStudentProgressService
 {
     private readonly IStageRepository _stageRepository;
     private readonly IUserActivityProgressRepository _userActivityProgressRepository;
+    private readonly ILessonVideoProgressRepository _lessonVideos;
+    private readonly LessonVideoOptions _lessonVideoOptions;
 
     public StudentProgressService(IStageRepository stageRepository,
-        IUserActivityProgressRepository userActivityProgressRepository)
+        IUserActivityProgressRepository userActivityProgressRepository,
+        ILessonVideoProgressRepository lessonVideos, IOptions<LessonVideoOptions> lessonVideoOptions)
     {
         _stageRepository = stageRepository;
         _userActivityProgressRepository = userActivityProgressRepository;
+        _lessonVideos = lessonVideos;
+        _lessonVideoOptions = lessonVideoOptions.Value;
     }
 
     public async Task<StudentProgressResponse> GetProgressAsync(string userId, CancellationToken cancellationToken = default)
@@ -98,6 +105,17 @@ public class StudentProgressService : IStudentProgressService
         {
             return LessonCompletionStatus.Locked;
         }
+
+        var stage = progress.Stages.Single(stage => stage.Activities.Any(item => item.ActivityId == activityId));
+        if (!_lessonVideoOptions.TryGet(stage.Order, out var video))
+            return LessonCompletionStatus.VideoNotConfigured;
+        var coverage = await _lessonVideos.GetAsync(userId, activityId, cancellationToken);
+        if (coverage is not null && coverage.YouTubeVideoId != video.YouTubeVideoId)
+            return LessonCompletionStatus.VideoMismatch;
+        var watched = coverage is null ? 0m
+            : LessonVideoRanges.Watched(LessonVideoRanges.Read(coverage.WatchedRangesJson, video.DurationSeconds));
+        if (!LessonVideoRanges.MeetsRequirement(watched, video.DurationSeconds))
+            return LessonCompletionStatus.WatchRequirementNotMet;
 
         var created = await _userActivityProgressRepository.TryCreateAsync(new UserActivityProgress
         {

@@ -39,10 +39,12 @@ public static class SwaggerExtensions
             });
             options.AddOperationTransformer(async (operation, context, cancellationToken) =>
             {
-                // Create has two existing 400 formats: a business status object and MVC validation details.
+                // These writes have both business status objects and MVC validation details at 400.
                 if (context.Description.ActionDescriptor is ControllerActionDescriptor action
-                    && action.ControllerTypeInfo.AsType() == typeof(AdminStudentsController)
-                    && action.MethodInfo.Name == nameof(AdminStudentsController.Create)
+                    && ((action.ControllerTypeInfo.AsType() == typeof(AdminStudentsController)
+                            && action.MethodInfo.Name == nameof(AdminStudentsController.Create))
+                        || (action.ControllerTypeInfo.AsType() == typeof(LessonsController)
+                            && action.MethodInfo.Name == nameof(LessonsController.Save)))
                     && operation.Responses?.TryGetValue("400", out var response) == true
                     && response is OpenApiResponse documentedResponse)
                 {
