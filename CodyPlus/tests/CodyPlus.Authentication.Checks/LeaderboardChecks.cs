@@ -117,7 +117,7 @@ internal static class LeaderboardChecks
             catch (ArgumentOutOfRangeException) { rejected = true; }
             Check(rejected, "invalid service limit rejected");
         }
-        var progressService = new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
+        var progressService = LessonVideoTestFixtures.Progress(db);
         foreach (var user in new[] { "a", "b", "c", "d", "z" })
         {
             var progress = await progressService.GetProgressAsync(user);

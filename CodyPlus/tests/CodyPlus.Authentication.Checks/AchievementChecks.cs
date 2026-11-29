@@ -32,6 +32,7 @@ internal static class AchievementChecks
         services.AddDataProtection().UseEphemeralDataProtectionProvider();
         services.AddIdentityServices();
         services.AddRepositories();
+        LessonVideoTestFixtures.Register(services);
         services.AddScoped<StudentProgressService>();
         services.AddScoped<IAchievementService, AchievementService>();
         services.AddScoped<IStudentProgressService, AchievementProgressService>();
@@ -103,6 +104,7 @@ internal static class AchievementChecks
         {
             var progress = scope.ServiceProvider.GetRequiredService<IStudentProgressService>();
             Check(await progress.CompleteGameAsync("student", activities[2].Id) == GameCompletionStatus.Locked, "locked completion preserved");
+            await LessonVideoTestFixtures.CoverageAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>(), "student", activities[0].Id);
             await progress.CompleteLessonAsync("student", activities[0].Id);
             await progress.CompletePuzzleAsync("student", activities[1].Id);
             await progress.CompleteGameAsync("student", activities[2].Id);

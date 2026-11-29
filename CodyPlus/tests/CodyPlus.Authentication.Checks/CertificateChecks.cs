@@ -41,6 +41,7 @@ internal static class CertificateChecks
         builder.Services.AddIdentityServices();
         builder.Services.AddJwtAuthentication(builder.Configuration);
         builder.Services.AddRepositories();
+        LessonVideoTestFixtures.Register(builder.Services);
         builder.Services.AddScoped<StudentProgressService>();
         builder.Services.AddScoped<IAchievementService, AchievementService>();
         builder.Services.AddScoped<IStudentProgressService, AchievementProgressService>();

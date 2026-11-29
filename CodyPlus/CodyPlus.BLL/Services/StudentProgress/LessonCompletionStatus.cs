@@ -6,5 +6,8 @@ public enum LessonCompletionStatus
     NotLesson,
     Locked,
     AlreadyCompleted,
-    Completed
+    Completed,
+    WatchRequirementNotMet,
+    VideoNotConfigured,
+    VideoMismatch
 }

@@ -42,6 +42,7 @@ internal static class PuzzleChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connection));
         builder.Services.AddRepositories();
+        LessonVideoTestFixtures.Register(builder.Services);
         builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
         builder.Services.AddScoped<IPuzzleService, PuzzleService>();
         builder.Services.AddScoped<PuzzleContentImporter>();
@@ -150,6 +151,7 @@ internal static class PuzzleChecks
             Check((await Submit("a", questions[0])).Status == PuzzleStatus.Locked, "locked submission rejected");
             foreach (var user in new[] { "a", "race", "cancel" })
             {
+                await InScope(async sp => { await LessonVideoTestFixtures.CoverageAsync(sp.GetRequiredService<ApplicationDbContext>(), user, lesson.Id); return true; });
                 Check(await InScope(sp => sp.GetRequiredService<IStudentProgressService>().CompleteLessonAsync(user, lesson.Id))
                     == LessonCompletionStatus.Completed, "existing Lesson behavior preserved");
             }

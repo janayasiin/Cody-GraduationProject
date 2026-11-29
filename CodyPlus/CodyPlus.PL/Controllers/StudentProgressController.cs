@@ -24,6 +24,7 @@ public class StudentProgressController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<LessonCompletionResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<LessonCompletionResponse>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<LessonCompletionResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> CompleteLesson([FromRoute] int activityId, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
@@ -47,10 +48,13 @@ public class StudentProgressController : ControllerBase
         {
             return BadRequest(response);
         }
-        if (status == LessonCompletionStatus.Locked)
+        if (status is LessonCompletionStatus.Locked or LessonCompletionStatus.WatchRequirementNotMet or LessonCompletionStatus.VideoMismatch)
         {
             return Conflict(response);
         }
+
+        if (status == LessonCompletionStatus.VideoNotConfigured)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, response);
 
         throw new InvalidOperationException("Unexpected Lesson completion status.");
     }

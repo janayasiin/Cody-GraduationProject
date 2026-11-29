@@ -60,8 +60,7 @@ internal static class CodingChallengeSqlChecks
             Check(await setup.UserActivityProgresses.CountAsync(progress =>
                 progress.UserId == "race" && progress.ActivityId == challenge.Id) == 1,
                 "unique SQL user/activity index stores one completion record");
-            var progress = await new StudentProgressService(new StageRepository(setup),
-                new UserActivityProgressRepository(setup)).GetProgressAsync("race");
+            var progress = await LessonVideoTestFixtures.Progress(setup).GetProgressAsync("race");
             Check(progress.TotalXp == 70 && progress.CompletedActivitiesCount == 4,
                 "concurrent evaluation derives exactly one 25 XP reward");
         }
@@ -76,7 +75,7 @@ internal static class CodingChallengeSqlChecks
         int activityId, EvaluationGate gate)
     {
         await using var db = new ApplicationDbContext(options);
-        var progressService = new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
+        var progressService = LessonVideoTestFixtures.Progress(db);
         var service = new CodingChallengeService(new CodingChallengeRepository(db), new CodingChallengeHintRepository(db), progressService,
             new GateJudge0Client(gate), new NoOpGeminiClient(), Options.Create(new Judge0Options()));
         var result = await service.EvaluateAsync("race", activityId,

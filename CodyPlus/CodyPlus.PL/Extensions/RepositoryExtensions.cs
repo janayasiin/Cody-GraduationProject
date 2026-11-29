@@ -12,6 +12,7 @@ public static class RepositoryExtensions
         services.AddScoped<IUserLoginDayRepository, UserLoginDayRepository>();
         services.AddScoped<IStageRepository, StageRepository>();
         services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
+        services.AddScoped<ILessonVideoProgressRepository, LessonVideoProgressRepository>();
         services.AddScoped<IPuzzleRepository, PuzzleRepository>();
         services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
         services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();

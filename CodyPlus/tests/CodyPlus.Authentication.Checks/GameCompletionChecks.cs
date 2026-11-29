@@ -116,7 +116,7 @@ internal static class GameCompletionChecks
 
     private static StudentProgressService Service(ApplicationDbContext db)
     {
-        return new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
+        return LessonVideoTestFixtures.Progress(db);
     }
 
     private static void Check(bool condition, string message)

@@ -208,6 +208,7 @@ internal static partial class CodingChallengeChecks
             builder.Services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
             builder.Services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
             builder.Services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();
+            LessonVideoTestFixtures.Register(builder.Services);
             builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
             builder.Services.AddScoped<ICodingChallengeService, CodingChallengeService>();
             builder.Services.AddSingleton<IOptions<Judge0Options>>(Options.Create(judgeOptions));
@@ -317,8 +318,7 @@ internal static partial class CodingChallengeChecks
                     return;
                 }
 
-                var progress = await new StudentProgressService(new StageRepository(db),
-                    new UserActivityProgressRepository(db)).GetProgressAsync(correctUserId);
+                var progress = await LessonVideoTestFixtures.Progress(db).GetProgressAsync(correctUserId);
                 var targetProgress = progress.Stages.SelectMany(stage => stage.Activities)
                     .SingleOrDefault(activity => activity.ActivityId == activityId);
                 if (targetProgress == null || !targetProgress.IsUnlocked || targetProgress.IsCompleted)
@@ -628,6 +628,7 @@ internal static partial class CodingChallengeChecks
             builder.Services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
             builder.Services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
             builder.Services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();
+            LessonVideoTestFixtures.Register(builder.Services);
             builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
             builder.Services.AddScoped<ICodingChallengeService, CodingChallengeService>();
             builder.Services.AddSingleton<IOptions<Judge0Options>>(Options.Create(new Judge0Options()));
@@ -688,8 +689,7 @@ internal static partial class CodingChallengeChecks
                 var targetActivity = targetStage.Single(stage => stage.Order == 1).Activities
                     .SingleOrDefault(activity => activity.Id == activityId && activity.Type == ActivityType.CodingChallenge);
                 var challenge = await new CodingChallengeRepository(db).GetByActivityIdAsync(activityId);
-                var progress = await new StudentProgressService(new StageRepository(db),
-                    new UserActivityProgressRepository(db)).GetProgressAsync(userId);
+                var progress = await LessonVideoTestFixtures.Progress(db).GetProgressAsync(userId);
                 var progressActivity = progress.Stages.Single(stage => stage.Order == 1).Activities
                     .Single(activity => activity.ActivityId == activityId);
                 if (targetActivity == null || challenge == null || challenge.TestCases.Count != 2
@@ -919,6 +919,7 @@ internal static partial class CodingChallengeChecks
             builder.Services.AddScoped<IUserActivityProgressRepository, UserActivityProgressRepository>();
             builder.Services.AddScoped<ICodingChallengeRepository, CodingChallengeRepository>();
             builder.Services.AddScoped<ICodingChallengeHintRepository, CodingChallengeHintRepository>();
+            LessonVideoTestFixtures.Register(builder.Services);
             builder.Services.AddScoped<IStudentProgressService, StudentProgressService>();
             builder.Services.AddScoped<ICodingChallengeService, CodingChallengeService>();
             builder.Services.AddCodingChallengeIntegrations(builder.Configuration);
@@ -999,8 +1000,7 @@ internal static partial class CodingChallengeChecks
                     "offline API fixture contains the challenge and both test cases");
                 Check(await db.UserActivityProgresses.CountAsync(progress => progress.UserId == userId) == 3,
                     "offline API fixture contains exactly three prerequisite completions");
-                var progress = await new StudentProgressService(new StageRepository(db),
-                    new UserActivityProgressRepository(db)).GetProgressAsync(userId);
+                var progress = await LessonVideoTestFixtures.Progress(db).GetProgressAsync(userId);
                 var targetProgress = progress.Stages.SelectMany(stage => stage.Activities)
                     .Single(activity => activity.ActivityId == targetActivityId);
                 Check(targetProgress.IsUnlocked && !targetProgress.IsCompleted,
@@ -1261,7 +1261,7 @@ internal static partial class CodingChallengeChecks
 
             var judge = new FakeJudge0Client();
             var gemini = new FakeGeminiClient();
-            var progressService = new StudentProgressService(new StageRepository(setup), new UserActivityProgressRepository(setup));
+            var progressService = LessonVideoTestFixtures.Progress(setup);
             var service = new CodingChallengeService(new CodingChallengeRepository(setup), new CodingChallengeHintRepository(setup), progressService,
                 judge, gemini, Options.Create(new Judge0Options()));
             await CheckAdvisoryAsync(setup, activities, challengeActivities);
@@ -2006,7 +2006,7 @@ internal static partial class CodingChallengeChecks
             })) { BaseAddress = new Uri("https://generativelanguage.googleapis.com/v1beta/") };
             var gemini = new GeminiHintClient(http, Options.Create(new GeminiOptions { ApiKey = "test-gemini-key-secret" }), logger);
             var service = new CodingChallengeService(new CodingChallengeRepository(db), new CodingChallengeHintRepository(db),
-                new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db)),
+                LessonVideoTestFixtures.Progress(db),
                 new FakeJudge0Client(), gemini, Options.Create(new Judge0Options()));
 
             var result = await service.GetHintAsync("gemini-student", challengeActivity.Id,
@@ -2077,7 +2077,7 @@ internal static partial class CodingChallengeChecks
     private static CodingChallengeService Service(ApplicationDbContext db, FakeJudge0Client judge, IGeminiHintClient gemini)
     {
         return new CodingChallengeService(new CodingChallengeRepository(db), new CodingChallengeHintRepository(db),
-            new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db)),
+            LessonVideoTestFixtures.Progress(db),
             judge, gemini, Options.Create(new Judge0Options()));
     }
 

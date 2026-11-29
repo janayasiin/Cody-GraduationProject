@@ -53,7 +53,7 @@ internal static partial class CodingChallengeChecks
                 ProblemStatement = reviewed.GetProperty("problemStatement").GetString()!,
                 TestCases = [new CodingChallengeTestCase { Order = 1, Input = "", ExpectedOutput = expectedOutput }] });
             await db.SaveChangesAsync();
-            var progress = new StudentProgressService(new StageRepository(db), new UserActivityProgressRepository(db));
+            var progress = LessonVideoTestFixtures.Progress(db);
             var judge = new Stage1OutputJudge(test.Execution, test.Output);
             var service = new CodingChallengeService(new CodingChallengeRepository(db), new CodingChallengeHintRepository(db),
                 progress, judge, new FakeGeminiClient(), Options.Create(new Judge0Options()));

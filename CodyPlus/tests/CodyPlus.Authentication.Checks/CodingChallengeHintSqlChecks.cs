@@ -664,7 +664,7 @@ internal static class CodingChallengeHintSqlChecks
         await using var context = database.CreateContext();
         var service = new CodingChallengeService(new CodingChallengeRepository(context),
             new CodingChallengeHintRepository(context),
-            new StudentProgressService(new StageRepository(context), new UserActivityProgressRepository(context)),
+            LessonVideoTestFixtures.Progress(context),
             new NeverJudge0Client(), gemini, Options.Create(new Judge0Options()));
         return await service.GetHintAsync(userId, activityId,
             new CodingChallengeHintRequest { RequestId = requestId, SourceCode = "int main() { return 0; }" }, default);
@@ -676,7 +676,7 @@ internal static class CodingChallengeHintSqlChecks
         await using var context = database.CreateContext();
         var service = new CodingChallengeService(new CodingChallengeRepository(context),
             new CodingChallengeHintRepository(context),
-            new StudentProgressService(new StageRepository(context), new UserActivityProgressRepository(context)),
+            LessonVideoTestFixtures.Progress(context),
             new NeverJudge0Client(), new DeterministicGeminiClient(), Options.Create(new Judge0Options()));
         var response = await service.GetHintHistoryAsync(userId, activityId, default);
         return response.Response;

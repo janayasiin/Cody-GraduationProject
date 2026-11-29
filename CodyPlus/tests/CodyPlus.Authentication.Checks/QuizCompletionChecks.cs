@@ -37,7 +37,8 @@ internal static class QuizCompletionChecks
         }
         await db.SaveChangesAsync();
         var repository = new UserActivityProgressRepository(db);
-        var inner = new StudentProgressService(new StageRepository(db), repository);
+        var inner = new StudentProgressService(new StageRepository(db), repository,
+            new LessonVideoProgressRepository(db), Microsoft.Extensions.Options.Options.Create(LessonVideoTestFixtures.Videos()));
         var awards = new AchievementService(inner, repository, new UserAchievementRepository(db), new UserLoginDayRepository(db));
         IStudentProgressService service = new AchievementProgressService(inner, awards, NullLogger<AchievementProgressService>.Instance);
         var firstQuiz = stages[0].Activities.Single(a => a.Type == ActivityType.Quiz);
