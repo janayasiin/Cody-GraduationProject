@@ -13,6 +13,7 @@ namespace CodyPlus.PL.Controllers;
 [ApiController]
 [AllowAnonymous]
 [Route("api/auth")]
+[RequestSizeLimit(16384)]
 public class AuthController : ControllerBase
 {
     private readonly IAuthenticationService _authenticationService;

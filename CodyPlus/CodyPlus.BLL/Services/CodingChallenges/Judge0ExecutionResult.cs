@@ -16,7 +16,11 @@ public sealed record Judge0ExecutionResult(
     string? Stderr = null,
     string? CompileOutput = null,
     string? ExecutionTime = null,
-    int? MemoryKb = null);
+    int? MemoryKb = null)
+{
+    // Internal execution metadata, never part of the public Run/Evaluate DTOs.
+    public bool StdoutTruncated { get; init; }
+}
 
 public sealed class CodingChallengeProviderException : Exception
 {

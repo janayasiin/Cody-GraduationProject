@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "liveJudge0Verified": true,
+  "questions": [
+    {
+      "candidate": {
+        "templateId": "print-parts-v1",
+        "parameters": {
+          "left": "Cody",
+          "right": "Plus"
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "Cody Plus",
+          "CodyPlus",
+          "Plus Cody",
+          "Cody"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "Cody Plus"
+    },
+    {
+      "candidate": {
+        "templateId": "print-lines-v1",
+        "parameters": {
+          "first": "Gold",
+          "second": "Bronze"
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "Gold\nBronze",
+          "Gold Bronze",
+          "Bronze\nGold",
+          "Gold"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "Gold\nBronze"
+    },
+    {
+      "candidate": {
+        "templateId": "rectangle-v1",
+        "parameters": {
+          "length": 6,
+          "width": 4
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "24",
+          "10",
+          "20",
+          "64"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "24"
+    },
+    {
+      "candidate": {
+        "templateId": "reassigned-sum-v1",
+        "parameters": {
+          "a": 5,
+          "b": 3,
+          "delta": 2
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "10",
+          "8",
+          "7",
+          "5"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "10"
+    },
+    {
+      "candidate": {
+        "templateId": "if-else-v1",
+        "parameters": {
+          "points": 70,
+          "threshold": 50
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "Gold",
+          "Bronze",
+          "70",
+          "50"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "Gold"
+    },
+    {
+      "candidate": {
+        "templateId": "branch-value-v1",
+        "parameters": {
+          "points": 20,
+          "threshold": 50,
+          "high": 15,
+          "low": 3
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "3",
+          "15",
+          "20",
+          "50"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "3"
+    },
+    {
+      "candidate": {
+        "templateId": "for-repeat-v1",
+        "parameters": {
+          "count": 3,
+          "label": "Plus"
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "Plus\nPlus\nPlus\n",
+          "Plus Plus Plus",
+          "Plus\nPlus",
+          "Plus"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "Plus\nPlus\nPlus\n"
+    },
+    {
+      "candidate": {
+        "templateId": "for-counter-v1",
+        "parameters": {
+          "start": 4,
+          "count": 3,
+          "descending": 1
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "4 3 2 ",
+          "4 3 2 1",
+          "3 2 1",
+          "2 3 4"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "4 3 2 "
+    },
+    {
+      "candidate": {
+        "templateId": "array-direct-v1",
+        "parameters": {
+          "a": 1,
+          "b": 2,
+          "c": 3,
+          "d": 4,
+          "e": 5,
+          "index": 2
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "3",
+          "2",
+          "4",
+          "5"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "3"
+    },
+    {
+      "candidate": {
+        "templateId": "array-copy-v1",
+        "parameters": {
+          "a": 1,
+          "b": 3,
+          "c": 5,
+          "d": 7,
+          "e": 9,
+          "index": 2,
+          "next": 4
+        },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": [
+          "5 9",
+          "9 9",
+          "5 5",
+          "3 7"
+        ],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "5 9"
+    },
+    {
+      "candidate": {
+        "templateId": "for-accumulate-v1",
+        "parameters": { "start": 1, "count": 3, "initial": 2 },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": ["8", "6", "9", "5"],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "8"
+    },
+    {
+      "candidate": {
+        "templateId": "sequential-branches-v1",
+        "parameters": { "seed": 2, "initial": 3, "step": 3, "threshold": 5 },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": ["5 8", "2 1", "5 -2", "2 5"],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "5 8"
+    },
+    {
+      "candidate": {
+        "templateId": "array-branch-total-v1",
+        "parameters": { "a": 2, "b": 5, "c": 1, "threshold": 3, "initial": 1 },
+        "prompt": "ما مخرجات هذا البرنامج؟",
+        "choices": ["3", "4", "8", "2"],
+        "proposedCorrectIndex": 0
+      },
+      "expectedOutput": "3"
+    }
+  ]
+}

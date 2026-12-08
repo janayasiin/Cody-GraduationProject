@@ -36,6 +36,7 @@ namespace CodyPlus.PL
             builder.Services.AddCodingChallengeRateLimiting(builder.Configuration);
             builder.Services.AddJwtAuthentication(builder.Configuration);
             builder.Services.AddFrontendCors();
+            builder.Services.AddCodingBattle(builder.Configuration);
             builder.Services.AddSpaAntiforgery();
 
             builder.Services.AddControllers().AddAuthenticationResponseCodes();
@@ -61,6 +62,7 @@ namespace CodyPlus.PL
 
             app.UseRouting();
             app.UseCors(CorsExtensions.FrontendPolicy);
+            app.UseCodingBattleSecurity();
             app.UseRateLimiter();
 
             app.UseAuthentication();
@@ -68,6 +70,7 @@ namespace CodyPlus.PL
 
 
             app.MapControllers();
+            app.MapCodingBattle();
 
             await app.RunAsync();
         }

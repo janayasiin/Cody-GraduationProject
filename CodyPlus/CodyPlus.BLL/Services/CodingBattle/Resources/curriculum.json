@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "concepts": [
+    {
+      "concept": "Printing",
+      "evidence": "content/stage1-coding-challenge.json",
+      "summary": "cout and exact text output"
+    },
+    {
+      "concept": "VariablesArithmetic",
+      "evidence": "content/stage2-coding-challenge.json",
+      "summary": "Initialized integer variables and safe arithmetic"
+    },
+    {
+      "concept": "Conditions",
+      "evidence": "content/stage3-coding-challenge.json",
+      "summary": "Comparisons and if/else branches"
+    },
+    {
+      "concept": "ForLoops",
+      "evidence": "content/stage4-coding-challenge.json",
+      "summary": "Small bounded for loops"
+    },
+    {
+      "concept": "Arrays",
+      "evidence": "content/stage5-coding-challenge.json",
+      "summary": "Initialized integer arrays and zero-based indexing"
+    }
+  ],
+  "templates": [
+    {
+      "id": "print-parts-v1",
+      "concept": "Printing",
+      "family": "stream-parts"
+    },
+    {
+      "id": "print-lines-v1",
+      "concept": "Printing",
+      "family": "ordered-statements"
+    },
+    {
+      "id": "print-number-v1",
+      "concept": "Printing",
+      "family": "text-integer-composition"
+    },
+    {
+      "id": "rectangle-v1",
+      "concept": "VariablesArithmetic",
+      "family": "direct-product"
+    },
+    {
+      "id": "copied-product-v1",
+      "concept": "VariablesArithmetic",
+      "family": "operand-copy"
+    },
+    {
+      "id": "reassigned-sum-v1",
+      "concept": "VariablesArithmetic",
+      "family": "reassignment-before-sum"
+    },
+    {
+      "id": "if-else-v1",
+      "concept": "Conditions",
+      "family": "branch-output"
+    },
+    {
+      "id": "inverse-if-v1",
+      "concept": "Conditions",
+      "family": "inverse-branches"
+    },
+    {
+      "id": "branch-value-v1",
+      "concept": "Conditions",
+      "family": "branch-assigned-scalar"
+    },
+    {
+      "id": "for-repeat-v1",
+      "concept": "ForLoops",
+      "family": "repeated-lines"
+    },
+    {
+      "id": "for-counter-v1",
+      "concept": "ForLoops",
+      "family": "counter-sequence"
+    },
+    {
+      "id": "for-after-v1",
+      "concept": "ForLoops",
+      "family": "external-counter-after-loop"
+    },
+    {
+      "id": "array-direct-v1",
+      "concept": "Arrays",
+      "family": "direct-index"
+    },
+    {
+      "id": "array-index-v1",
+      "concept": "Arrays",
+      "family": "scalar-index-expression"
+    },
+    {
+      "id": "array-copy-v1",
+      "concept": "Arrays",
+      "family": "copy-then-index-change"
+    },
+    {
+      "id": "for-accumulate-v1",
+      "concept": "ForLoops",
+      "family": "running-counter-total"
+    },
+    {
+      "id": "sequential-branches-v1",
+      "concept": "Conditions",
+      "family": "dependent-branch-state"
+    },
+    {
+      "id": "array-branch-total-v1",
+      "concept": "Arrays",
+      "family": "indexed-conditional-total"
+    }
+  ]
+}

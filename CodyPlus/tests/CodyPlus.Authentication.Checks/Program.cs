@@ -20,6 +20,56 @@ using Microsoft.EntityFrameworkCore;
 // Authentication-only takes precedence so no unrelated SQL or live selector can run.
 if (!args.Contains("--authentication-only", StringComparer.OrdinalIgnoreCase))
 {
+    if (args.Contains("--offline-provider-logging-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await ExecutionProviderLoggingChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-auth-input-bounds-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await AuthenticationInputBoundsChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-authentication-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleAuthenticationChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-token-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleTokenChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-retention-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleChecks.RunRetentionChecksAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-question-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleProviderChecks.RunQuestionChecksAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-release-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleReleaseChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-provider-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleProviderChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-hub-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleHubChecks.RunAsync();
+        return;
+    }
+    if (args.Contains("--offline-coding-battle-core-checks", StringComparer.OrdinalIgnoreCase))
+    {
+        await CodingBattleChecks.RunAsync();
+        return;
+    }
     if (args.Contains("--lesson-video-offline-checks", StringComparer.OrdinalIgnoreCase))
     {
         LessonVideoProgressChecks.RunOffline();
