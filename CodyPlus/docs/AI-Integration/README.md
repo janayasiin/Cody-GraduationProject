@@ -1,8 +1,8 @@
 # Coding Challenge and AI Integration
 
-CodyPlus provides four authenticated Coding Challenge operations: retrieve the current challenge, run code with custom input, evaluate against server-owned test cases, and request a short learning hint. The React frontend owns the editor and interaction flow; the backend owns challenge content, execution limits, evaluation, and completion.
+CodyPlus provides five authenticated Coding Challenge operations: retrieve the current challenge, run code with custom input, evaluate against server-owned test cases, request a short learning hint, and retrieve saved hint history. The frontend owns the editor and interaction flow; the backend owns challenge content, execution limits, evaluation, and completion.
 
-No actual challenge questions or test cases are included in this repository. The content team will provide them later through the guarded CLI importer.
+Reviewed Stage 1–5 content is included under `content/stage1-coding-challenge.json` through `content/stage5-coding-challenge.json`, relative to the solution directory. A fresh database requires a deliberate guarded import after migrations and catalog provisioning; normal startup does not import it. See [local setup](../ARCHITECTURE.md#local-setup). Hidden-case protection describes API responses, not secrecy of source-controlled educational fixtures.
 
 ## Configuration
 
@@ -21,7 +21,15 @@ Review the provider's current language list and configure `CodingChallenges:Judg
 
 All routes require a CodyPlus Bearer access token. The authenticated JWT `sub` determines the user. The challenge must be unlocked before any route calls a provider. Rate limits are per socket peer IP: 60 run, 30 evaluate, and 30 hint requests per minute by default. Forwarded-IP headers are not trusted by these policies.
 
-The evaluator submits source code with server-held test inputs to Judge0 and compares normalized stdout. It never returns test inputs, expected outputs, per-test outcomes, or reference solutions. Completion is written only after every configured case passes, using the existing unique `(UserId, ActivityId)` progress record. XP stays derived from `Activity.XpReward` (25 for a Coding Challenge).
+The evaluator submits source code with server-held test inputs to the configured Judge0-compatible service and compares normalized stdout. Truncated stdout is rejected rather than grading its preview. Evaluate never returns test inputs, expected outputs, per-test outcomes, or reference solutions; GET may return configured public inputs. Completion is written only after every configured case and any mandatory structural check passes, using the existing unique `(UserId, ActivityId)` progress record. XP stays derived from `Activity.XpReward` (25 for a Coding Challenge).
+
+Stage 2 uses `CodingChallenges:AdvisoryValidation:MandatoryEnabled`; Stages 3–5 use their own `Stage3MandatoryEnabled`, `Stage4MandatoryEnabled` and `Stage5MandatoryEnabled` flags. The global-looking Stage 2 flag does not enable every stage. See [current structural settings](Stage2-Mandatory-Validation-Proposal.md#current-stage-2-5-configuration). An inconclusive mandatory check returns HTTP 422 `StructuralInconclusive` without completion. These recognizers are not a full C++ parser.
+
+## Provider selection and verification
+
+The client supports a reviewed Judge0-compatible submission/polling contract. OnlineCompiler.io is the owner-confirmed active deployed execution service; the repository default remains Judge0 CE. Switching is manual, not automatic failover. Review authentication, C++ language ID, memory/time semantics and quotas before switching. See [execution configuration](Judge0-Integration.md) and the [manual switch procedure](../ENGINEERING_EVIDENCE.md#manual-execution-provider-switch).
+
+Gemini API integration supplies hints and also supports the separate [Battle preparation pipeline](../CODING_BATTLE.md). It is not AI model development. Both workflows use `CodingChallenges:Gemini`; the dedicated Battle signing key is unrelated to that provider credential. Recorded offline checks use mocks; historical live verification does not establish current provider availability or unlimited capacity.
 
 The run/evaluate/hint quotas are keyed by the socket peer IP, not caller-supplied forwarding headers. If hosted behind a reverse proxy, verify whether the host exposes each client's socket address. If all requests arrive with one proxy address, a trusted-proxy configuration and trusted-forwarder list would be needed before relying on per-IP quotas; do not trust arbitrary `X-Forwarded-For` values.
 

@@ -1,6 +1,21 @@
 # Stage 2 mandatory validation
 
-The frontend approved the 422 contract. Mandatory validation is implemented locally and defaults to off.
+> Historical filename retained. The original Stage 2 design is implemented; this page also records current Stage 2–5 settings. Older deployment rehearsal notes below are historical procedures, not pending implementation or permission to change a deployed environment.
+
+Mandatory structural validation is implemented. Its option-class flags default to false; effective configuration is environment-specific. The final backend was deployed and manually verified according to the owner. Do not infer production settings solely from repository defaults.
+
+## Current Stage 2-5 configuration
+
+All keys below are under `CodingChallenges:AdvisoryValidation`. Each mandatory flag is independent. The source checks both the catalog stage and mapped activity ID.
+
+| Stage | Mandatory flag | Activity mapping / option-class default | Required concept |
+|---|---|---|---|
+| 2 | `MandatoryEnabled` | `Stage2ActivityId` / 9 | Compute and print area from length 6 and width 4 |
+| 3 | `Stage3MandatoryEnabled` | `Stage3ActivityId` / 14 | Meaningful points 70 / threshold 50 if/else |
+| 4 | `Stage4MandatoryEnabled` | `Stage4ActivityId` / 19 | Meaningful for loop printing Gold five times on separate lines |
+| 5 | `Stage5MandatoryEnabled` | `Stage5ActivityId` / 24 | Integer array 5, 10, 15, 20, 25; print index 2 |
+
+IDs are defaults for the reviewed catalog, not universal identifiers. Verify the target catalog in another environment. `MandatoryEnabled=true` alone does **not** enable Stages 3–5. Environment keys use double underscores, for example `CodingChallenges__AdvisoryValidation__Stage3MandatoryEnabled`. Stage 1 remains output-based.
 
 ## Evaluation contract
 
@@ -19,16 +34,16 @@ Judge0 failures and request cancellation retain their current behavior. Existing
 ## Server settings
 
 - `CodingChallenges__AdvisoryValidation__MandatoryEnabled` defaults to `false`.
-- `CodingChallenges__AdvisoryValidation__Stage2ActivityId` is unset by default. Resolve the ID in the target catalog from Stage 2, activity order 4, type Coding Challenge, worth 25 XP. There is no portable activity ID.
+- `CodingChallenges__AdvisoryValidation__Stage2ActivityId` defaults to 9 in the option class. Verify the target catalog's Stage 2 Coding Challenge, activity order 4, worth 25 XP; the ID is not universally portable.
 - `CodingChallenges__AdvisoryValidation__Enabled` still enables advisory-only observation when mandatory mode is off. Both modes share the same mapping and a single analysis per eligible evaluation.
 
-With mandatory mode on and a missing or incorrect mapping, an otherwise eligible Stage 2 evaluation returns HTTP 409 `{"status":"NotConfigured"}` before calling Judge0. Other stages keep their existing behavior.
+With a mandatory flag on and an incorrect mapping, an otherwise eligible evaluation for that stage returns HTTP 409 `{"status":"NotConfigured"}` before calling the execution provider. Stages 3–5 follow their own flags and mappings above; Stage 2 settings do not alter them.
 
 ## Scope of the structural check
 
 The tested subset covers ordinary decimal declarations, multiplication in either order, scoped copies, and temporary products. Canceling arithmetic is an unnecessary rewrite for this task. Hexadecimal notation is valid C++, but the Stage 2 content uses decimal values and the available curriculum files do not establish hexadecimal instruction. A constant conditional uses control flow, which appears after the variables stage. Keep these forms Inconclusive. Broader arithmetic equivalence, literal typing, and control-flow analysis would need their own design and tests.
 
-## Before deployment
+## Historical Stage 2 deployment rehearsal
 
 1. Confirm the frontend handles the approved HTTP 422 response in an end-to-end rehearsal. Verify SQL Server concurrency with mandatory mode enabled if required for the release.
 2. Rehearse importing `content/stage2-coding-challenge.json` against an isolated database. For the intended deployment, verify the catalog activity ID, existing challenge content, and completion state through separately authorized checks. Import the approved content and enable validated mandatory mode before opening Stage 2 for end-to-end testing.

@@ -18,8 +18,8 @@ Swagger: https://localhost:7219/swagger/index.html
 Safe JWT defaults in appsettings.json: issuer `CodyPlus`, audience
 `CodyPlus.Client`, access lifetime 15 minutes, refresh lifetime 7 days.
 `Jwt:Key` must be a Base64-encoded cryptographically random key of at least
-32 bytes. A Development key has been generated in this project's .NET User
-Secrets; no key is committed. Startup fails clearly if configuration is missing
+32 bytes. Supply your own Development key through this project's .NET User
+Secrets; a clone does not include a usable signing key. Startup fails clearly if configuration is missing
 or invalid. Do not print/list secrets or log request bodies, tokens, or cookies.
 
 For a fresh development machine, generate/store the key without printing it:
@@ -58,10 +58,11 @@ explaining email verification. See EMAIL_CONFIRMATION.md.
 Locked-out users are denied. Roles are read from Identity; no role comes from
 the login/registration request. Existing lockout behavior is not redesigned.
 
-JWTs use HS256 with these exact claims: sub (user ID), email, role (one per role),
-jti (unique token ID), iat, nbf, exp, iss, aud. FullName is only in the response
+JWTs use HS256 with these claims: sub (user ID), email, role (one per role),
+jti (unique token ID), sst (security stamp), iat, nbf, exp, iss, aud. FullName is only in the response
 DTO, not duplicated in the JWT. Validation checks signature/HS256, issuer,
-audience, and expiration, with 30-second clock skew. Claim mapping is explicit:
+audience, and expiration, with 30-second clock skew. The validated subject must
+still exist, be active and have a matching current security stamp. Claim mapping is explicit:
 name=sub, roles=role. UseAuthentication precedes UseAuthorization.
 
 Refresh tokens use 64 bytes from RandomNumberGenerator, encoded as Base64url
@@ -75,15 +76,25 @@ Refresh checks hash, user existence, lockout, expiry, and revocation. Within one
 transaction, a conditional UPDATE revokes the still-active old row, sets its
 replacement hash, and inserts the replacement. Exactly one concurrent refresh
 can win. Failure rolls back the entire rotation. Each replacement gets a fresh
-7-day lifetime. The old token returns 401 on replay; replay does not revoke all
+configured refresh lifetime (7 days by default). The old token returns 401 on replay; replay does not revoke all
 other sessions. Clients should serialize refresh calls. A failed refresh does
 not delete the cookie, preventing a losing concurrent response from clearing
 the successful response's new cookie.
 
-Logout revokes the matching token and expires the cookie. It is current-session
+Refresh and Logout use the same transaction-owned SQL Server application lock
+for an account. Only the selected session chain is revoked; unrelated sessions remain.
+Logout follows replacement links from the presented token, including rotated ancestors,
+and expires the cookie. It is current-session
 logout, not logout from all devices. Existing access JWTs remain valid until
-expiration (15 minutes plus up to 30 seconds skew); no JWT blacklist is added.
+expiration (15 minutes by default plus up to 30 seconds skew), subject to current
+account/security-stamp checks; no JWT blacklist is added.
 After logout, clients should discard their access token from memory.
+
+Atomic persistence does not guarantee cookie delivery or response ordering. A lost
+replacement cookie can require a new login. Coordinate refresh/login/logout across
+tabs and ignore stale asynchronous results; do not interpret network errors, CSRF
+400, rate limits or temporary server errors as proof of permanent session loss.
+See [security boundaries](SECURITY.md#refresh-logout-and-csrf).
 
 ## Cookie and deployment
 
@@ -109,8 +120,8 @@ refresh and logout. A scoped API authorization filter calls the built-in
 IAntiforgery.ValidateRequestAsync before any action logic. A missing, malformed,
 or mismatched cookie/request-token pair returns safe 400 ProblemDetails. Login
 is protected against login CSRF as well as refresh/logout session operations.
-The tokens use the existing Data Protection configuration; no persistence or
-JWT changes are involved. A hostile origin cannot read the bootstrap JSON under
+The tokens use the existing Data Protection configuration; no additional persistence
+or JWT change is introduced by CSRF. A hostile origin cannot read the bootstrap JSON under
 the restricted CORS policy, and a token from its own cookie does not match yours.
 
 Do not attach Authorization to csrf/login/refresh/logout requests. These session
@@ -170,8 +181,9 @@ Swagger UI setup and Bearer Authorize scheme are unchanged; the header field
 comes from controller parameter metadata. Authorize alone does not satisfy CSRF.
 
 Temporary authentication-check endpoints have been removed after verification.
-The session script checks JWT claims/signatures locally; it no longer tests
-authorization middleware through disposable endpoints.
+The separate operator script checks JWT claims/signatures locally. Current isolated
+HTTP/JWT regression suites also exercise authorization middleware; the removed
+temporary endpoints are not part of the public API.
 
 ## Database
 
