@@ -24,6 +24,14 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             return false;
         }
 
+        if (exception is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge })
+        {
+            await Results.Problem(
+                statusCode: StatusCodes.Status413PayloadTooLarge,
+                title: "Request body too large.").ExecuteAsync(httpContext);
+            return true;
+        }
+
         _logger.LogError(exception, "An unhandled request exception occurred. TraceId: {TraceId}",
             httpContext.TraceIdentifier);
 

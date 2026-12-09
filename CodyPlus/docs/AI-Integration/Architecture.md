@@ -7,7 +7,7 @@ flowchart LR
     S -->|read challenge and test cases| R[ICodingChallengeRepository]
     R --> G[GenericRepository + EF Core]
     G --> DB[(SQL Server)]
-    S -->|run / evaluate source| J[Judge0 HTTPS API]
+    S -->|run / evaluate source| J[Judge0-compatible HTTPS API]
     S -->|topic + statement + source only| M[Gemini HTTPS API]
     S -->|all cases passed| P[StudentProgressService]
     P --> U[(UserActivityProgresses)]
@@ -39,14 +39,14 @@ sequenceDiagram
         BLL->>J0: Execute source with server-owned stdin
         J0-->>BLL: status and stdout
     end
-    alt Every test passes
+    alt Every test and required structural check passes
         BLL->>SP: CompleteCodingChallengeAsync(user, activity)
         SP->>DB: Insert unique UserActivityProgress row
         BLL-->>UI: Completed or AlreadyCompleted
     else Any test fails
         BLL-->>UI: Rejected without test details
     end
-    UI->>API: POST /hint (sourceCode)
+    UI->>API: POST /hint (requestId, sourceCode)
     API->>BLL: JWT subject + source
     BLL->>DB: Load public challenge statement fields
     BLL->>Gemini: topic + statement + source only
@@ -54,13 +54,15 @@ sequenceDiagram
     BLL-->>UI: hint (or safe 503)
 ```
 
-The actual implementation calls Gemini from the BLL hint operation; the diagram's final response arrow is illustrative. `Run` never invokes completion. `Evaluate` never accepts a client success flag, user ID, XP value, test result, or completion timestamp. Existing unique progress storage makes repeated and concurrent completions idempotent.
+The actual implementation calls Gemini from the BLL hint operation; the diagram's final response arrow is illustrative. `Run` never invokes completion. `Evaluate` never accepts a client success flag, user ID, XP value, test result, or completion timestamp. It rejects truncated stdout before output acceptance and applies mandatory structural checks when enabled. Rejection and inconclusive analysis do not award XP. Existing unique progress storage makes repeated and concurrent completion persistence idempotent; it does not deduplicate external execution work.
+
+Provider selection is manual. This page covers Coding Challenge workflows only; see the [platform architecture](../ARCHITECTURE.md) and [Battle preparation design](../CODING_BATTLE.md). Public source-controlled educational content is not a hidden server secret; the API still withholds test answers and hidden-case details.
 
 ## Content import
 
 `CodingChallengeContentImporter` is called only by the command-line import path. Normal startup does not import content. It maps `stageOrder` to the existing Stage row and locates its order-4 Coding Challenge Activity; no Activity ID assumption is made. The repository imports transactionally, serializes SQL Server imports with an application lock, permits exact repeated imports, rejects modifications to existing content, and refuses first-time content additions after an activity completion exists.
 
-The importer expects JSON records with `stageOrder`, `topic`, `problemStatement`, optional `starterCode`, and ordered `testCases` containing `order`, `input`, `expectedOutput`, and `isHidden`. Do not put real answers in source-controlled docs or appsettings.
+The importer expects JSON records with `stageOrder`, `topic`, `problemStatement`, optional `starterCode`, and ordered `testCases` containing `order`, `input`, `expectedOutput`, and `isHidden`. Reviewed educational fixtures may be stored under `content/`; API responses still withhold hidden-case details and expected outputs. Never add credentials or private student data to fixtures, documentation or appsettings.
 
 Example structure only (not an actual CodyPlus challenge):
 

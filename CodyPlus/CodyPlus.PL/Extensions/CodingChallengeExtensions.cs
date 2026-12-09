@@ -48,7 +48,7 @@ public static class CodingChallengeExtensions
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Judge0Options>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl.EndsWith('/') ? options.BaseUrl : options.BaseUrl + "/");
             client.Timeout = Timeout.InfiniteTimeSpan;
-        });
+        }).RemoveAllLoggers();
         services.AddHttpClient<IGeminiHintClient, GeminiHintClient>((provider, client) =>
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<GeminiOptions>>().Value;

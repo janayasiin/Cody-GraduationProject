@@ -177,7 +177,7 @@ public sealed class CodingChallengeService : ICodingChallengeService
                 {
                     return Result<CodingChallengeEvaluationResponse>(CodingChallengeActionStatus.ProviderUnavailable);
                 }
-                if (execution.Status != Judge0ExecutionStatus.Accepted
+                if (execution.Status != Judge0ExecutionStatus.Accepted || execution.StdoutTruncated
                     || !string.Equals(NormalizeOutput(execution.Stdout), NormalizeOutput(testCase.ExpectedOutput),
                         StringComparison.Ordinal))
                 {

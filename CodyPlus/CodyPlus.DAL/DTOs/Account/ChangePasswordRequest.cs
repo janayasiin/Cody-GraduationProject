@@ -4,9 +4,9 @@ namespace CodyPlus.DAL.DTOs.Account;
 
 public sealed class ChangePasswordRequest
 {
-    [Required]
+    [Required, StringLength(1024)]
     public string CurrentPassword { get; init; } = string.Empty;
 
-    [Required]
+    [Required, StringLength(1024)]
     public string NewPassword { get; init; } = string.Empty;
 }

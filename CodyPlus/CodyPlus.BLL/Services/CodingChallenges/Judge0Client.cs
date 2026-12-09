@@ -203,9 +203,14 @@ public sealed class Judge0Client : IJudge0Client
             13 => Judge0ExecutionStatus.ProviderError,
             _ => Judge0ExecutionStatus.ProviderError
         };
-        return new Judge0ExecutionResult(status, Decode(result.Stdout, _options.MaxOutputCharacters),
+        var stdout = result.Stdout == null ? null : Encoding.UTF8.GetString(Convert.FromBase64String(result.Stdout));
+        var stdoutTruncated = stdout?.Length > _options.MaxOutputCharacters;
+        return new Judge0ExecutionResult(status, stdoutTruncated ? stdout![.._options.MaxOutputCharacters] : stdout,
             Decode(result.Stderr, _options.MaxOutputCharacters),
-            Decode(result.CompileOutput, _options.MaxCompileOutputCharacters), result.Time, result.Memory);
+            Decode(result.CompileOutput, _options.MaxCompileOutputCharacters), result.Time, result.Memory)
+        {
+            StdoutTruncated = stdoutTruncated
+        };
     }
 
     private static string? Decode(string? value, int maximumLength)

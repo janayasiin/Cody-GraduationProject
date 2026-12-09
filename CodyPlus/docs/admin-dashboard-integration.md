@@ -1,5 +1,7 @@
 # Admin Dashboard API
 
+For measured query costs and their scope, see [Engineering Evidence](ENGINEERING_EVIDENCE.md#sql-and-resources). This service's nine fixed SELECT queries exclude the account-validation query: the controlled authenticated HTTP workload measured ten commands per dashboard request. These are different measurement boundaries, not an additional per-student query loop.
+
 `GET /api/admin/dashboard` requires a valid Bearer JWT with the existing `Admin` role.
 It accepts no body or query parameters. Responses use camelCase and `Cache-Control: no-store`.
 
@@ -49,4 +51,4 @@ The isolated Admin offline harness includes authorization, zero students, partia
 dotnet run --project .\tests\CodyPlus.Authentication.Checks\CodyPlus.Authentication.Checks.csproj -c Release --no-build -- --offline-admin-student-checks
 ```
 
-These new Dashboard checks have not yet been executed in the Codex environment. They do not establish production or SQL Server verification until run in the relevant environment.
+The recorded local Admin and SQL workload checks passed; see [Engineering Evidence](ENGINEERING_EVIDENCE.md). The owner also confirmed an authorized production dashboard smoke test. These scoped results do not establish unrestricted production capacity.

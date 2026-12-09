@@ -1184,6 +1184,7 @@ internal static partial class CodingChallengeChecks
 
     public static async Task RunAsync()
     {
+        await CheckOutputTruncationAsync();
         CheckStage3ConditionsValidator();
         CheckStage4LoopsValidator();
         CheckStage5ArraysValidator();
