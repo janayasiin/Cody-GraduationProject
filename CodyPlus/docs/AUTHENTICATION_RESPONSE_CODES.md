@@ -11,7 +11,12 @@ HTTP 201 still returns `id`, `fullName`, `email`, and `message`, and now also re
 `confirmationEmailSent` (boolean). Both values mean the account was created and
 still requires verification. `true` means sending completed successfully; it does
 not guarantee inbox delivery. `false` means sending failed; it does not mean
-registration failed. There is no resend-confirmation endpoint.
+registration failed. `POST /api/auth/resend-confirmation-email` accepts an `email`
+and returns HTTP 200 with `code: CONFIRMATION_EMAIL_REQUESTED` and a generic
+message. Unknown accounts, already-confirmed accounts, per-email cooldowns and
+email-delivery failures receive the same public response; it does not confirm
+delivery. Invalid request fields return 400 `VALIDATION_FAILED`; the separate
+per-IP rate limiter can return 429 without a custom JSON code.
 
 ## Problems and validation
 
@@ -54,6 +59,7 @@ validation message and highlight those fields, without parsing their messages.
 | `INVALID_SESSION` | Refresh 401: missing, invalid, expired, revoked, or otherwise ineligible session |
 | `INVALID_CSRF_TOKEN` | Login/refresh/logout 400 for invalid cookie/request-token pair |
 | `PASSWORD_RESET_REQUESTED` | Forgot/resend 200 for every outcome, including unknown accounts, cooldown, and delivery failure; does not assert email delivery |
+| `CONFIRMATION_EMAIL_REQUESTED` | Resend-confirmation 200 generic response, including unknown/already-confirmed accounts, cooldown and delivery failure; does not assert email delivery |
 | `INVALID_RESET_CODE` | Verify-code 400 for rejected/expired/used code or ineligible account; no reason is disclosed |
 | `INVALID_RESET_AUTHORIZATION` | Reset-password validation `errorCodes`: invalid/expired/used authorization or ineligible/concurrent flow |
 | `PASSWORD_RESET_COMPLETED` | Reset-password 200; existing message retained |
